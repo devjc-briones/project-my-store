@@ -1,5 +1,6 @@
 import express from 'express';
 import {
+  cancelPaymentSession,
   checkAdminAccess,
   createPaymentSession,
   extractBearerToken,
@@ -168,6 +169,42 @@ export function createPaymentsApiApp() {
       });
     } catch {
       res.status(500).json({ error: 'Unable to read payment session status.' });
+    }
+  });
+
+  app.post('/api/payments/sessions/:id/cancel', async (req, res) => {
+    try {
+      const intentId = req.params.id;
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const readToken =
+        typeof body.readToken === 'string'
+          ? body.readToken
+          : typeof req.query.token === 'string'
+            ? req.query.token
+            : typeof req.headers['x-session-token'] === 'string'
+              ? req.headers['x-session-token']
+              : undefined;
+      const accessToken = extractBearerToken(req.headers.authorization);
+
+      const result = await cancelPaymentSession({
+        intentId,
+        readToken,
+        accessToken,
+      });
+
+      if (result.error || !result.intent) {
+        res
+          .status(result.statusCode || 400)
+          .json({ error: result.error || 'Could not cancel payment session.' });
+        return;
+      }
+
+      res.status(200).json({
+        ok: true,
+        session: sanitizeIntentForClient(result.intent, false),
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to cancel payment session.' });
     }
   });
 

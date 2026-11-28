@@ -1479,6 +1479,10 @@ drop policy if exists "subscriptions_admin_update" on public.subscriptions;
 create policy "subscriptions_admin_update" on public.subscriptions
   for update using (public.current_user_role_id() = 1);
 
+drop policy if exists "subscriptions_seller_delete_pending" on public.subscriptions;
+create policy "subscriptions_seller_delete_pending" on public.subscriptions
+  for delete using (user_id = auth.uid() and status = 'pending');
+
 drop policy if exists "platform_channels_select" on public.platform_payment_channels;
 create policy "platform_channels_select" on public.platform_payment_channels
   for select using (is_enabled = true or public.current_user_role_id() = 1);
@@ -1603,7 +1607,7 @@ create table if not exists public.payment_intents (
   external_session_id text,
   checkout_url text,
   status text not null default 'awaiting_payment' check (
-    status in ('awaiting_payment', 'paid', 'expired', 'failed')
+    status in ('awaiting_payment', 'paid', 'expired', 'failed', 'cancelled')
   ),
   matched_alert_reference text,
   paid_at timestamptz,

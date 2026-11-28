@@ -1,7 +1,12 @@
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
 export type PaymentGatewayEngine = 'auto_match' | 'paymongo';
-export type PaymentSessionStatus = 'awaiting_payment' | 'paid' | 'expired' | 'failed';
+export type PaymentSessionStatus =
+  | 'awaiting_payment'
+  | 'paid'
+  | 'expired'
+  | 'failed'
+  | 'cancelled';
 
 export interface PaymentGatewayPublicConfig {
   engine: PaymentGatewayEngine;
@@ -160,6 +165,40 @@ export async function fetchPaymentSessionByReference(
   const data = await parseResponseJson<{ session?: PaymentSessionIntent; error?: string }>(res);
   if (!res.ok || !data?.session) {
     throw new Error(data?.error || `Unable to resume payment session (HTTP ${res.status}).`);
+  }
+  return data.session;
+}
+
+export async function cancelPaymentSessionIntent(
+  sessionId: string,
+  readToken?: string
+): Promise<PaymentSessionIntent | null> {
+  const token = await getAccessToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (readToken) headers['x-session-token'] = readToken;
+
+  const res = await fetch(`/api/payments/sessions/${encodeURIComponent(sessionId)}/cancel`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(readToken ? { readToken } : {}),
+  });
+  const data = await parseResponseJson<{
+    ok?: boolean;
+    session?: PaymentSessionIntent;
+    error?: string;
+  }>(res);
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  if (!res.ok || !data?.session) {
+    const err = new Error(
+      data?.error || `Could not cancel payment session (HTTP ${res.status}).`
+    ) as Error & { statusCode?: number };
+    err.statusCode = res.status;
+    throw err;
   }
   return data.session;
 }

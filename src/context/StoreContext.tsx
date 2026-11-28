@@ -38,6 +38,7 @@ import {
   toDbUserRow,
 } from '../utils/supabaseMappers';
 import {
+  deletePendingSubscriptionFromSupabase,
   deleteProductFromSupabase,
   deleteStoreFromSupabase,
   deleteUserFromSupabase,
@@ -276,6 +277,7 @@ interface StoreContextValue {
     amount: number;
     paymentMethod: string;
   }) => Promise<void>;
+  cancelPendingSubscriptionTransaction: (referenceId: string) => Promise<void>;
   adminUpdateUser: (
     userId: string,
     updates: Partial<
@@ -2888,6 +2890,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const cancelPendingSubscriptionTransaction = useCallback(
+    async (referenceId: string) => {
+      if (!referenceId) return;
+      setState((prev) => ({
+        ...prev,
+        subscriptionTransactions: (prev.subscriptionTransactions ?? []).filter(
+          (t) => !(t.referenceId === referenceId && t.status === 'pending')
+        ),
+      }));
+      await deletePendingSubscriptionFromSupabase(referenceId, state.currentUser?.id).catch(
+        () => undefined
+      );
+    },
+    [state.currentUser?.id]
+  );
+
   const adminUpdateUser = useCallback(
     (
       userId: string,
@@ -3326,6 +3344,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateOrderPaymentStatus,
       recordSubscriptionPayment,
       confirmGatewaySubscription,
+      cancelPendingSubscriptionTransaction,
       adminUpdateUser,
       adminDeleteUser,
       adminUpdateStore,
@@ -3380,6 +3399,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateOrderPaymentStatus,
       recordSubscriptionPayment,
       confirmGatewaySubscription,
+      cancelPendingSubscriptionTransaction,
       adminUpdateUser,
       adminDeleteUser,
       adminUpdateStore,

@@ -35,6 +35,7 @@ import {
 } from '../../types/schema';
 import {
   PaymentSessionIntent,
+  cancelPaymentSessionIntent,
   createPaymentSessionIntent,
   isAllowedPaymongoRedirect,
   pollPaymentSessionIntent,
@@ -168,6 +169,7 @@ export function StorefrontCartDrawer({
   const [paymentQrModalOpen, setPaymentQrModalOpen] = useState(false);
   const [orderPaymentSession, setOrderPaymentSession] = useState<PaymentSessionIntent | null>(null);
   const [isCreatingOrderSession, setIsCreatingOrderSession] = useState(false);
+  const [isCancellingOrderSession, setIsCancellingOrderSession] = useState(false);
   const [orderSessionError, setOrderSessionError] = useState<string | null>(null);
   const [copiedAccountNumber, setCopiedAccountNumber] = useState(false);
   const [copiedExactAmount, setCopiedExactAmount] = useState(false);
@@ -664,12 +666,67 @@ export function StorefrontCartDrawer({
     }
   };
 
+  const handleCancelOrderPayment = async () => {
+    if (isCancellingOrderSession) return;
+    const session = orderPaymentSession;
+    setIsCancellingOrderSession(true);
+    try {
+      if (session && session.status === 'awaiting_payment') {
+        try {
+          await cancelPaymentSessionIntent(session.id, session.readToken);
+        } catch (err) {
+          const statusCode = (err as { statusCode?: number })?.statusCode;
+          if (statusCode === 409) {
+            const latest = await pollPaymentSessionIntent(session.id, session.readToken).catch(
+              () => null
+            );
+            if (latest && latest.status === 'paid' && !autoConfirmedGuardRef.current) {
+              autoConfirmedGuardRef.current = true;
+              completeOrderPlacementRef.current?.({
+                paymentStatus: 'paid',
+                referenceNumber: latest.matchedAlertReference || latest.referenceCode,
+              });
+              pushToast({
+                type: 'success',
+                title: 'Payment already confirmed',
+                description: `Reference ${latest.referenceCode} was paid before cancellation—your order is confirmed.`,
+              });
+              return;
+            }
+          }
+        }
+      }
+
+      autoConfirmedGuardRef.current = false;
+      setPaymentQrModalOpen(false);
+      setOrderPaymentSession(null);
+      setOrderSessionError(null);
+      setCopiedAccountNumber(false);
+      setCopiedExactAmount(false);
+      pushToast({
+        type: 'info',
+        title: 'Order payment cancelled',
+        description:
+          'Waiting/listening stopped. Your cart is intact if you want to edit details or switch payment method.',
+      });
+    } finally {
+      setIsCancellingOrderSession(false);
+    }
+  };
+
   const handleCloseDrawer = () => {
+    if (orderPaymentSession && orderPaymentSession.status === 'awaiting_payment') {
+      void cancelPaymentSessionIntent(
+        orderPaymentSession.id,
+        orderPaymentSession.readToken
+      ).catch(() => undefined);
+    }
     if (step === 'receipt') {
       setStep('cart');
       setReceiptOrder(null);
       setCopiedOrderId(false);
     }
+    autoConfirmedGuardRef.current = false;
     setIsInputFocused(false);
     setIsKeyboardOpen(false);
     setPaymentQrModalOpen(false);
@@ -1590,7 +1647,13 @@ export function StorefrontCartDrawer({
         >
           <div
             className="fixed inset-0"
-            onClick={() => setPaymentQrModalOpen(false)}
+            onClick={() => {
+              if (orderPaymentSession?.status === 'awaiting_payment') {
+                void handleCancelOrderPayment();
+              } else {
+                setPaymentQrModalOpen(false);
+              }
+            }}
             aria-hidden="true"
           />
 
@@ -1634,9 +1697,16 @@ export function StorefrontCartDrawer({
 
               <button
                 type="button"
-                onClick={() => setPaymentQrModalOpen(false)}
-                aria-label="Close payment QR modal"
-                className={`w-9 h-9 border flex items-center justify-center shrink-0 cursor-pointer ${theme.buttonRadiusClass}`}
+                disabled={isCancellingOrderSession}
+                onClick={() => {
+                  if (orderPaymentSession?.status === 'awaiting_payment') {
+                    void handleCancelOrderPayment();
+                  } else {
+                    setPaymentQrModalOpen(false);
+                  }
+                }}
+                aria-label="Cancel and close payment QR modal"
+                className={`w-9 h-9 border flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 ${theme.buttonRadiusClass}`}
                 style={{ borderColor: theme.borderColor, color: theme.textPrimary }}
               >
                 <X className="w-4 h-4" />
@@ -1881,22 +1951,36 @@ export function StorefrontCartDrawer({
               )}
             </div>
 
-            {/* Modal Footer: Zero-Receipt Confirmation Action */}
+            {/* Modal Footer: Zero-Receipt Confirmation & Cancel Action */}
             <div
               className="p-4 sm:p-5 border-t space-y-2 shrink-0"
               style={{ backgroundColor: theme.subtleBg, borderColor: theme.borderColor }}
             >
+              {orderPaymentSession?.status !== 'expired' && (
+                <button
+                  type="button"
+                  disabled={
+                    isCreatingOrderSession ||
+                    isCancellingOrderSession ||
+                    Boolean(orderSessionError)
+                  }
+                  onClick={handleConfirmZeroReceiptOrderSubmitted}
+                  className={`w-full min-h-[46px] px-5 py-3 text-sm font-semibold cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 ${theme.buttonRadiusClass}`}
+                  style={{
+                    backgroundColor: theme.primaryColor,
+                    color: theme.onPrimaryText,
+                  }}
+                >
+                  I&apos;ve Sent Exact Payment — Place Order
+                </button>
+              )}
               <button
                 type="button"
-                disabled={isCreatingOrderSession || Boolean(orderSessionError)}
-                onClick={handleConfirmZeroReceiptOrderSubmitted}
-                className={`w-full min-h-[46px] px-5 py-3 text-sm font-semibold cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 ${theme.buttonRadiusClass}`}
-                style={{
-                  backgroundColor: theme.primaryColor,
-                  color: theme.onPrimaryText,
-                }}
+                disabled={isCancellingOrderSession}
+                onClick={() => void handleCancelOrderPayment()}
+                className={`w-full min-h-[42px] px-4 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 disabled:opacity-60 transition-colors cursor-pointer ${theme.buttonRadiusClass}`}
               >
-                I&apos;ve Sent Exact Payment — Place Order
+                {isCancellingOrderSession ? 'Cancelling Order...' : 'Cancel Order / Stop Waiting'}
               </button>
               <p className="text-[11px] text-center" style={{ color: theme.textMuted }}>
                 No receipt upload required. Your order confirms automatically once the transfer alert arrives.

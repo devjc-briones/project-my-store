@@ -395,6 +395,32 @@ export async function syncSubscriptionToSupabase(
   }
 }
 
+export async function deletePendingSubscriptionFromSupabase(
+  referenceId: string,
+  userId?: string
+): Promise<SyncResult> {
+  if (!isSupabaseConfigured) return { success: true };
+  const client = getSupabaseClient();
+  if (!client) return { success: false, error: 'Database client not initialized.' };
+  try {
+    let query = client
+      .from('subscriptions')
+      .delete()
+      .eq('reference_id', referenceId)
+      .eq('status', 'pending');
+    if (userId && isUuid(userId)) {
+      query = query.eq('user_id', userId);
+    }
+    const { error } = await query;
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Unable to delete pending subscription.' };
+  }
+}
+
 export async function syncProPlanPriceToSupabase(price: number): Promise<SyncResult> {
   if (!isSupabaseConfigured) return { success: false, error: 'Hindi nakakonekta sa Supabase database.' };
   const client = getSupabaseClient();

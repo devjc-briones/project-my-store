@@ -583,36 +583,47 @@ async function fetchPaymongoSessionPaidState(externalSessionId) {
 async function persistIntentToSupabase(intent, accessToken) {
   const client = getSupabaseAdminClient() || getSupabaseAnonOrScopedClient(accessToken);
   if (!client) return;
+  const payload = {
+    id: intent.id,
+    reference_code: intent.referenceCode,
+    target_type: intent.targetType,
+    user_id: intent.userId && UUID_REGEX.test(intent.userId) ? intent.userId : null,
+    store_id: intent.storeId && UUID_REGEX.test(intent.storeId) ? intent.storeId : null,
+    order_id: intent.orderId && UUID_REGEX.test(intent.orderId) ? intent.orderId : null,
+    subscription_id:
+      intent.subscriptionId && UUID_REGEX.test(intent.subscriptionId)
+        ? intent.subscriptionId
+        : null,
+    plan_id: intent.planId ?? null,
+    channel: intent.channel,
+    provider: intent.provider,
+    currency: intent.currency,
+    base_amount: intent.baseAmount,
+    unique_payable_amount: intent.uniquePayableAmount,
+    external_session_id: intent.externalSessionId ?? null,
+    checkout_url: intent.checkoutUrl ?? null,
+    status: intent.status,
+    matched_alert_reference: intent.matchedAlertReference ?? null,
+    paid_at: intent.paidAt ?? null,
+    expires_at: intent.expiresAt,
+    created_at: intent.createdAt,
+    updated_at: intent.updatedAt,
+  };
   try {
-    await client.from('payment_intents').upsert(
-      {
-        id: intent.id,
-        reference_code: intent.referenceCode,
-        target_type: intent.targetType,
-        user_id: intent.userId && UUID_REGEX.test(intent.userId) ? intent.userId : null,
-        store_id: intent.storeId && UUID_REGEX.test(intent.storeId) ? intent.storeId : null,
-        order_id: intent.orderId && UUID_REGEX.test(intent.orderId) ? intent.orderId : null,
-        subscription_id:
-          intent.subscriptionId && UUID_REGEX.test(intent.subscriptionId)
-            ? intent.subscriptionId
-            : null,
-        plan_id: intent.planId ?? null,
-        channel: intent.channel,
-        provider: intent.provider,
-        currency: intent.currency,
-        base_amount: intent.baseAmount,
-        unique_payable_amount: intent.uniquePayableAmount,
-        external_session_id: intent.externalSessionId ?? null,
-        checkout_url: intent.checkoutUrl ?? null,
-        status: intent.status,
-        matched_alert_reference: intent.matchedAlertReference ?? null,
-        paid_at: intent.paidAt ?? null,
-        expires_at: intent.expiresAt,
-        created_at: intent.createdAt,
-        updated_at: intent.updatedAt,
-      },
-      { onConflict: 'id' }
-    );
+    const { error } = await client.from('payment_intents').upsert(payload, { onConflict: 'id' });
+    // If an older DB schema doesn't yet allow status='cancelled' in CHECK constraint, mark expired immediately
+    if (error && intent.status === 'cancelled') {
+      await client
+        .from('payment_intents')
+        .upsert(
+          {
+            ...payload,
+            status: 'expired',
+            expires_at: intent.updatedAt,
+          },
+          { onConflict: 'id' }
+        );
+    }
   } catch {
     // Table may not exist yet in legacy deployments
   }
@@ -913,6 +924,66 @@ export async function getPaymentSessionStatus(params) {
   }
 
   return { intent };
+}
+
+export async function cancelPaymentSession(params) {
+  pruneExpiredMemoryIntents();
+  let intent = memoryIntents.get(params.intentId) || (await loadIntentFromSupabase(params.intentId));
+  if (!intent) {
+    return { error: 'Payment session not found.', statusCode: 404 };
+  }
+
+  const caller = params.accessToken ? await verifySupabaseCaller(params.accessToken) : null;
+  const tokenMatches = Boolean(
+    params.readToken && intent.readToken && constantTimeEquals(params.readToken, intent.readToken)
+  );
+  const userMatches = Boolean(
+    caller?.authenticated &&
+      (caller.roleId === 1 || (intent.userId && caller.userId === intent.userId))
+  );
+
+  if (!tokenMatches && !userMatches) {
+    return { error: 'Unauthorized payment session cancellation.', statusCode: 403 };
+  }
+
+  if (intent.status === 'paid') {
+    return { error: 'Payment was already confirmed and cannot be cancelled.', statusCode: 409 };
+  }
+
+  if (intent.status === 'cancelled') {
+    return { intent };
+  }
+
+  const nowIso = new Date().toISOString();
+  const updated = {
+    ...intent,
+    status: 'cancelled',
+    expiresAt: nowIso,
+    updatedAt: nowIso,
+  };
+  memoryIntents.set(updated.id, updated);
+  await persistIntentToSupabase(updated, params.accessToken);
+
+  if (updated.targetType === 'subscription' && updated.referenceCode) {
+    const client = getSupabaseAdminClient() || getSupabaseAnonOrScopedClient(params.accessToken);
+    if (client) {
+      try {
+        let query = client
+          .from('subscriptions')
+          .delete()
+          .eq('reference_id', updated.referenceCode)
+          .eq('status', 'pending');
+        if (updated.userId && UUID_REGEX.test(updated.userId)) {
+          query = query.eq('user_id', updated.userId);
+        }
+        await query;
+      } catch {
+        // Ignore cleanup errors if DB policy or table differs
+      }
+    }
+  }
+
+  return { intent: updated };
 }
 
 export async function getPaymentSessionByReference(params) {
