@@ -84,13 +84,15 @@ function QrCodeUploader({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           {qrImageUrl ? (
-            <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 shrink-0 overflow-hidden flex items-center justify-center">
-              <img
-                src={qrImageUrl}
-                alt={label}
-                className="w-full h-full object-contain rounded"
-              />
-            </div>
+            qrInspection?.isEmvCoQrPh ? (
+              <div className="w-14 h-14 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 shrink-0 flex items-center justify-center">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+            ) : (
+              <div className="w-14 h-14 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 shrink-0 flex items-center justify-center">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+            )
           ) : (
             <div
               className={`w-14 h-14 rounded-lg border border-dashed flex items-center justify-center shrink-0 ${
@@ -107,15 +109,19 @@ function QrCodeUploader({
             <div className="flex items-center gap-1.5 flex-wrap">
               <p className="text-xs font-bold text-slate-900">{label}</p>
               {qrImageUrl ? (
-                qrInspection?.isEmvCoQrPh ? (
+                qrInspection === null ? (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Inspecting QR Ph payload...
+                  </span>
+                ) : qrInspection.isEmvCoQrPh ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    QR Ph Auto-Amount Ready ({qrInspection.networkHint})
+                    Dynamic QR Ph Ready ({qrInspection.networkHint})
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    Uploaded
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Static / Unreadable QR (Blocked at Checkout)
                   </span>
                 )
               ) : (
@@ -132,8 +138,8 @@ function QrCodeUploader({
             <p className="text-[11px] text-slate-500 mt-0.5">
               {qrImageUrl
                 ? qrInspection?.isEmvCoQrPh
-                  ? 'Checkout automatically encodes the exact centavo total into this QR for instant auto-match.'
-                  : 'Customers scan this QR and pay the exact auto-matched amount (no receipt upload).'
+                  ? 'Checkout regenerates a fresh Dynamic QR Ph with exact centavos encoded. Static QR is never shown.'
+                  : 'Upload a clear EMVCo QR Ph image (GCash InstaPay, Maya, or PH Bank) so Dynamic QR Ph can be generated.'
                 : 'Upload your GCash InstaPay, Maya, or Bank QR image or enter your account/mobile number below.'}
             </p>
           </div>

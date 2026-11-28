@@ -152,7 +152,7 @@ export function AdminPaymentSettingsTab({
   const [gatewayActivity, setGatewayActivity] = useState<AdminGatewayActivity | null>(null);
   const [gatewayLoading, setGatewayLoading] = useState(false);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
-  const [gatewayExpanded, setGatewayExpanded] = useState(false);
+  const [gatewayExpanded, setGatewayExpanded] = useState(true);
   const [simChannel, setSimChannel] = useState<'gcash' | 'maya' | 'bank'>('gcash');
   const [simText, setSimText] = useState(
     `You have received PHP ${(activeProPrice + 0.01).toFixed(2)} of GCash from JUAN DELA CRUZ with Ref. No. 901234567890.`
@@ -473,6 +473,69 @@ export function AdminPaymentSettingsTab({
     });
   };
 
+  const handleQuickAddPreset = (preset: 'webhook_qr' | 'gcash' | 'maya' | 'bank') => {
+    const id = `${preset}_${Date.now().toString(36)}`;
+    const presetMap: Record<
+      'webhook_qr' | 'gcash' | 'maya' | 'bank',
+      Omit<PlatformPaymentChannel, 'id'>
+    > = {
+      webhook_qr: {
+        type: 'custom',
+        label: 'QR Ph (Auto-Match Webhook)',
+        subtitle: 'Scan with GCash, Maya, or PH Bank · Auto-confirms exact centavos',
+        enabled: true,
+        requiresReceipt: false,
+        accountName: '',
+        numberLabel: 'Account / Mobile Number',
+        accountNumber: '',
+        note: 'Scan or download this QR, then transfer the exact centavo amount shown for automatic webhook approval.',
+      },
+      gcash: {
+        type: 'ewallet',
+        label: 'GCash',
+        subtitle: 'Scan QR or send via GCash',
+        enabled: true,
+        requiresReceipt: false,
+        accountName: '',
+        numberLabel: 'GCash Mobile Number',
+        accountNumber: '',
+        note: 'Send the exact centavo amount shown for automatic webhook confirmation.',
+      },
+      maya: {
+        type: 'ewallet',
+        label: 'Maya',
+        subtitle: 'Scan QR or send via Maya wallet',
+        enabled: true,
+        requiresReceipt: false,
+        accountName: '',
+        numberLabel: 'Maya Mobile Number',
+        accountNumber: '',
+        note: 'Send the exact centavo amount shown for automatic webhook confirmation.',
+      },
+      bank: {
+        type: 'bank',
+        label: 'Bank Transfer (InstaPay)',
+        subtitle: 'Transfer via SeaBank, GoTyme, BPI, UnionBank, or BDO',
+        enabled: true,
+        requiresReceipt: false,
+        accountName: '',
+        numberLabel: 'Account Number',
+        accountNumber: '',
+        note: 'Send the exact centavo amount via InstaPay for automatic webhook confirmation.',
+      },
+    };
+
+    const created: PlatformPaymentChannel = { id, ...presetMap[preset] };
+    onUpdateSettings([...channels, created]);
+    setExpandedIds((prev) => ({ ...prev, [id]: true }));
+    setPreviewChannelId(id);
+    pushToast({
+      type: 'success',
+      title: `${created.label} added`,
+      description: 'Enter your account details & QR below, then tap Save Settings.',
+    });
+  };
+
   return (
     <div className="space-y-4">
       {/* Pro Plan Monthly Price Editor */}
@@ -552,6 +615,14 @@ export function AdminPaymentSettingsTab({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => handleQuickAddPreset('webhook_qr')}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Webhook className="w-3.5 h-3.5 text-emerald-700" />
+            <span>+ Webhook QR Ph</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setAddModalOpen(true)}
             className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-[#e2e8f0] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -587,7 +658,7 @@ export function AdminPaymentSettingsTab({
           <div className="text-xs text-amber-950 space-y-1">
             <p className="font-bold">No payment methods are visible to users</p>
             <p>
-              Turn on GCash, Maya, or Bank Transfer below, enter your Account Name, Number, and QR code, then tap <span className="font-semibold">Save Settings</span>.
+              Add <span className="font-semibold">Webhook QR Ph</span>, GCash, Maya, or Bank Transfer below, enter your Account Name, Number, and QR code, then tap <span className="font-semibold">Save Settings</span>.
             </p>
           </div>
         </div>
@@ -607,17 +678,27 @@ export function AdminPaymentSettingsTab({
                   No subscription payment methods configured
                 </p>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Add GCash, Maya, Bank Transfer, or another payment channel so sellers can pay for Pro upgrades.
+                  Add your own Webhook QR Ph, GCash, Maya, or Bank Transfer so sellers can pay for Pro upgrades automatically.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(true)}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-[#0f172a] hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Method</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleQuickAddPreset('webhook_qr')}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-[#0f172a] hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                >
+                  <Webhook className="w-3.5 h-3.5" />
+                  <span>Add Webhook QR Ph</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-[#e2e8f0] rounded-xl transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Custom Method</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -967,16 +1048,15 @@ export function AdminPaymentSettingsTab({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-[#0f172a]">
-                  Auto-Match Alert Webhook &amp; Simulator
+                  Own Webhook Payment Method &amp; Simulator
                 </h2>
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <ShieldCheck className="w-3 h-3" />
-                  No BIR / No DTI Required
+                  No 3rd-Party Gateway Needed
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Optional automation: auto-confirms exact-centavo GCash, Maya, and PH Bank transfers
-                without receipt uploads.
+                Your built-in auto-confirm payment engine: matches incoming GCash, Maya, and Bank transfer alerts by exact centavos—no receipt uploads required.
               </p>
             </div>
           </div>
@@ -996,7 +1076,7 @@ export function AdminPaymentSettingsTab({
               onClick={() => setGatewayExpanded((prev) => !prev)}
               className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-[#e2e8f0] rounded-xl cursor-pointer"
             >
-              <span>{gatewayExpanded ? 'Hide' : 'Open Webhook & Test'}</span>
+              <span>{gatewayExpanded ? 'Collapse' : 'Show Webhook & Test'}</span>
               {gatewayExpanded ? (
                 <ChevronUp className="w-3.5 h-3.5" />
               ) : (
@@ -1013,17 +1093,14 @@ export function AdminPaymentSettingsTab({
               <div className="lg:col-span-7 min-w-0 bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900">
-                    Own Dynamic QR Ph + Alert Webhook
+                    Own QR + Auto-Match Webhook
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-900 text-white shrink-0">
                     Active · Zero 3rd-Party Gateway
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 leading-relaxed">
-                  2-step local setup: (1) Upload your GCash/InstaPay, Maya, or Bank QR Ph image
-                  above—checkout automatically encodes the exact centavo amount into the QR. (2)
-                  Point your Android SMS/email forwarder to the webhook URL below for instant
-                  auto-approval.
+                  2-step setup: (1) Upload your GCash, Maya, or Bank QR Ph image above—checkout automatically decodes it and regenerates a fresh Dynamic QR Ph (Tag 01=12, exact Tag 54 centavos, CRC16). Static QRs are hidden across all views. (2) Point your Android SMS/email forwarder to the webhook URL below for instant automatic approval.
                 </p>
               </div>
 
@@ -1246,6 +1323,66 @@ export function AdminPaymentSettingsTab({
           </div>
 
           <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1">Quick fill:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewType('custom');
+                  setNewLabel('QR Ph (Auto-Match Webhook)');
+                  setNewSubtitle('Scan with GCash, Maya, or PH Bank · Auto-confirms via Webhook');
+                  setNewNumberLabel('Account / Mobile Number');
+                  setNewNote('Scan or download this QR, then transfer the exact centavo amount shown for automatic webhook approval.');
+                  setNewRequiresReceipt(false);
+                }}
+                className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+              >
+                Webhook QR Ph
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewType('ewallet');
+                  setNewLabel('GCash');
+                  setNewSubtitle('Scan QR or send via GCash');
+                  setNewNumberLabel('GCash Mobile Number');
+                  setNewNote('Transfer the exact centavo amount shown for automatic webhook confirmation.');
+                  setNewRequiresReceipt(false);
+                }}
+                className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200 cursor-pointer"
+              >
+                GCash
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewType('ewallet');
+                  setNewLabel('Maya');
+                  setNewSubtitle('Scan QR or send via Maya');
+                  setNewNumberLabel('Maya Mobile Number');
+                  setNewNote('Transfer the exact centavo amount shown for automatic webhook confirmation.');
+                  setNewRequiresReceipt(false);
+                }}
+                className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200 cursor-pointer"
+              >
+                Maya
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewType('bank');
+                  setNewLabel('Bank Transfer (InstaPay)');
+                  setNewSubtitle('InstaPay transfer via BPI, SeaBank, GoTyme, or UnionBank');
+                  setNewNumberLabel('Account Number');
+                  setNewNote('Transfer the exact centavo amount via InstaPay for automatic webhook confirmation.');
+                  setNewRequiresReceipt(false);
+                }}
+                className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200 cursor-pointer"
+              >
+                Bank Transfer
+              </button>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold text-slate-600">
@@ -1260,9 +1397,9 @@ export function AdminPaymentSettingsTab({
                   }}
                   className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-slate-50 border border-[#e2e8f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
                 >
-                  <option value="ewallet">E-Wallet</option>
+                  <option value="ewallet">E-Wallet (GCash / Maya)</option>
                   <option value="bank">Bank Transfer</option>
-                  <option value="custom">Custom QR / Manual</option>
+                  <option value="custom">Webhook QR Ph / Custom</option>
                 </select>
               </div>
               <div className="space-y-1">
@@ -1346,11 +1483,9 @@ export function AdminPaymentSettingsTab({
                   />
                   <div className="flex items-center gap-3 p-2.5 bg-slate-50 border border-[#e2e8f0] rounded-xl">
                     {newQrUrl ? (
-                      <img
-                        src={newQrUrl}
-                        alt="New method QR preview"
-                        className="w-12 h-12 rounded-lg object-contain bg-white border border-slate-200 shrink-0"
-                      />
+                      <div className="w-12 h-12 rounded-lg border border-emerald-200 bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
+                        <CheckCircle2 className="w-5 h-5" />
+                      </div>
                     ) : (
                       <div className="w-12 h-12 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center text-slate-400 shrink-0">
                         <QrCode className="w-5 h-5" />
@@ -1445,13 +1580,15 @@ function ChannelQrUploader({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           {qrImageUrl ? (
-            <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 shrink-0 overflow-hidden flex items-center justify-center">
-              <img
-                src={qrImageUrl}
-                alt={label}
-                className="w-full h-full object-contain rounded"
-              />
-            </div>
+            qrInspection?.isEmvCoQrPh ? (
+              <div className="w-14 h-14 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 shrink-0 flex items-center justify-center">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+            ) : (
+              <div className="w-14 h-14 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 shrink-0 flex items-center justify-center">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+            )
           ) : (
             <div className="w-14 h-14 rounded-lg border border-dashed border-slate-300 bg-white text-slate-400 flex items-center justify-center shrink-0">
               <QrCode className="w-6 h-6" />
@@ -1462,15 +1599,19 @@ function ChannelQrUploader({
             <div className="flex items-center gap-1.5 flex-wrap">
               <p className="text-xs font-bold text-slate-900">{label}</p>
               {qrImageUrl ? (
-                qrInspection?.isEmvCoQrPh ? (
+                qrInspection === null ? (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Inspecting QR Ph payload...
+                  </span>
+                ) : qrInspection.isEmvCoQrPh ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    QR Ph Auto-Amount Ready ({qrInspection.networkHint})
+                    Dynamic QR Ph Ready ({qrInspection.networkHint})
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    Uploaded
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Static / Unreadable QR (Blocked at Checkout)
                   </span>
                 )
               ) : (
@@ -1482,9 +1623,9 @@ function ChannelQrUploader({
             <p className="text-[11px] text-slate-500 mt-0.5">
               {qrImageUrl
                 ? qrInspection?.isEmvCoQrPh
-                  ? 'Exact centavo amount will be encoded directly into this QR at checkout.'
-                  : 'Shown directly to users when paying for their plan.'
-                : 'Upload your GCash InstaPay, Maya, or Bank QR code image.'}
+                  ? 'Checkout regenerates a fresh Dynamic QR Ph (010212 + exact Tag 54 centavos + CRC16). No static QR is shown.'
+                  : 'Upload a clearer EMVCo QR Ph screenshot (GCash InstaPay, Maya, or PH Bank) so Dynamic QR Ph can be generated.'
+                : 'Upload your GCash InstaPay, Maya, or Bank QR Ph image.'}
             </p>
           </div>
         </div>

@@ -128,13 +128,48 @@ export function isEmvCoQrPhPayload(payload: string): boolean {
   return hasMerchantOrAccountTag && (country === 'PH' || currency === '608' || verifyEmvCoCrc(payload));
 }
 
+export function isSafeForDynamicAmountInjection(rawPayload: string): boolean {
+  const entries = parseEmvCoTlv(rawPayload);
+  if (!entries || !isEmvCoQrPhPayload(rawPayload)) return false;
+
+  // Tags 80-99 are reserved for acquirer/network cryptographic signatures or proprietary templates (e.g. Tag 88)
+  const hasProprietaryOrSignedTag = entries.some((e) => {
+    const tagNum = Number(e.tag);
+    return tagNum >= 80 && tagNum <= 99;
+  });
+  if (hasProprietaryOrSignedTag) return false;
+
+  // Philippine P2P / wallet QRs (GCash, Maya, InstaPay P2P) validate payload integrity/signatures server-side
+  const upper = rawPayload.toUpperCase();
+  if (
+    upper.includes('PH.PPMI.P2P') ||
+    upper.includes('COM.P2PQRPAY') ||
+    upper.includes('GXCHPH') ||
+    upper.includes('PAPHPH') ||
+    upper.includes('PH.PPMI.P2M')
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 export function injectEmvCoQrAmount(rawPayload: string, amountPhp: number): string | null {
   if (!Number.isFinite(amountPhp) || amountPhp <= 0) return null;
   const entries = parseEmvCoTlv(rawPayload);
   if (!entries) return null;
 
   const formattedAmount = amountPhp.toFixed(2);
-  const filtered = entries.filter((e) => e.tag !== '54' && e.tag !== '63');
+  const filtered = entries.filter((e) => e.tag !== '01' && e.tag !== '54' && e.tag !== '63');
+
+  // EMVCo MPM requires Point of Initiation Method Tag 01 = '12' for dynamic amount QRs
+  const initEntry: EmvCoTlvEntry = { tag: '01', value: '12' };
+  const payloadIndicatorIdx = filtered.findIndex((e) => e.tag === '00');
+  if (payloadIndicatorIdx !== -1) {
+    filtered.splice(payloadIndicatorIdx + 1, 0, initEntry);
+  } else {
+    filtered.unshift(initEntry);
+  }
 
   if (!filtered.some((e) => e.tag === '53')) {
     const insertIdx = filtered.findIndex((e) => Number(e.tag) > 53);
@@ -153,9 +188,11 @@ export function injectEmvCoQrAmount(rawPayload: string, amountPhp: number): stri
     else filtered.splice(beforeCountryIdx, 0, amountEntry);
   }
 
+  const encoder = new TextEncoder();
   const body = filtered
     .map((e) => {
-      const len = String(e.value.length).padStart(2, '0');
+      const byteLen = encoder.encode(e.value).length;
+      const len = String(byteLen).padStart(2, '0');
       return `${e.tag}${len}${e.value}`;
     })
     .join('');
@@ -237,7 +274,11 @@ export async function decodeQrFromImageSource(imageSrc: string): Promise<string 
       return null;
     }
 
+    const maxDim = Math.max(w, h);
+    const nativeCap = maxDim <= 1400 ? maxDim : 1200;
+
     const attempts: Array<() => string | null> = [
+      () => tryJsQrOnCanvas(img, 0, 0, w, h, nativeCap, false),
       () => tryJsQrOnCanvas(img, 0, 0, w, h, 900, false),
       () => tryJsQrOnCanvas(img, 0, 0, w, h, 640, true),
     ];
@@ -252,7 +293,7 @@ export async function decodeQrFromImageSource(imageSrc: string): Promise<string 
             Math.round(h * 0.12),
             Math.round(w * 0.84),
             Math.round(h * 0.52),
-            720,
+            800,
             false
           ),
         () =>
@@ -262,7 +303,7 @@ export async function decodeQrFromImageSource(imageSrc: string): Promise<string 
             Math.round(h * 0.15),
             Math.round(w * 0.8),
             Math.round(h * 0.48),
-            640,
+            720,
             true
           ),
         () =>
@@ -272,7 +313,7 @@ export async function decodeQrFromImageSource(imageSrc: string): Promise<string 
             Math.round(h * 0.2),
             Math.round(w * 0.9),
             Math.round(h * 0.58),
-            720,
+            800,
             false
           )
       );
@@ -336,44 +377,46 @@ export async function buildDynamicQrPhDataUrl(
   qrImageUrl: string | undefined,
   exactAmountPhp: number
 ): Promise<DynamicQrPhBuildResult> {
-  if (!qrImageUrl) {
+  if (!qrImageUrl || !Number.isFinite(exactAmountPhp) || exactAmountPhp <= 0) {
     return { qrDataUrl: '', isDynamicQrPh: false };
   }
 
   const roundedAmount = Math.round(exactAmountPhp * 100) / 100;
-  const cacheKey = `${qrImageUrl.slice(0, 120)}::${qrImageUrl.length}::${roundedAmount.toFixed(2)}`;
+  const cacheKey = `dyn_v2::${qrImageUrl.slice(0, 120)}::${qrImageUrl.length}::${roundedAmount.toFixed(2)}`;
   const cached = dynamicQrCache.get(cacheKey);
   if (cached) return cached;
 
   const inspection = await inspectQrPhImage(qrImageUrl);
-  if (!inspection.isEmvCoQrPh || !inspection.rawPayload || !Number.isFinite(roundedAmount) || roundedAmount <= 0) {
-    const fallback: DynamicQrPhBuildResult = {
-      qrDataUrl: qrImageUrl,
+
+  // Never fall back to static QR image: only emit a valid Dynamic QR Ph image with 010212 + Tag 54 + CRC16
+  if (!inspection.isEmvCoQrPh || !inspection.rawPayload) {
+    const invalidResult: DynamicQrPhBuildResult = {
+      qrDataUrl: '',
       isDynamicQrPh: false,
       networkHint: inspection.networkHint,
     };
-    dynamicQrCache.set(cacheKey, fallback);
-    return fallback;
+    dynamicQrCache.set(cacheKey, invalidResult);
+    return invalidResult;
   }
 
   const dynamicPayload = injectEmvCoQrAmount(inspection.rawPayload, roundedAmount);
-  if (!dynamicPayload) {
-    const fallback: DynamicQrPhBuildResult = {
-      qrDataUrl: qrImageUrl,
+  if (!dynamicPayload || !verifyEmvCoCrc(dynamicPayload)) {
+    const invalidResult: DynamicQrPhBuildResult = {
+      qrDataUrl: '',
       isDynamicQrPh: false,
       networkHint: inspection.networkHint,
     };
-    dynamicQrCache.set(cacheKey, fallback);
-    return fallback;
+    dynamicQrCache.set(cacheKey, invalidResult);
+    return invalidResult;
   }
 
   try {
     const generatedUrl = await QRCode.toDataURL(dynamicPayload, {
-      width: 440,
-      margin: 2,
+      width: 600,
+      margin: 4,
       errorCorrectionLevel: 'M',
       color: {
-        dark: '#0f172a',
+        dark: '#000000',
         light: '#ffffff',
       },
     });
@@ -385,11 +428,10 @@ export async function buildDynamicQrPhDataUrl(
     dynamicQrCache.set(cacheKey, result);
     return result;
   } catch {
-    const fallback: DynamicQrPhBuildResult = {
-      qrDataUrl: qrImageUrl,
+    return {
+      qrDataUrl: '',
       isDynamicQrPh: false,
       networkHint: inspection.networkHint,
     };
-    return fallback;
   }
 }

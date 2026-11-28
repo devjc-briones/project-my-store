@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Download, Sparkles } from 'lucide-react';
+import { AlertCircle, Check, Download, Loader2, Sparkles } from 'lucide-react';
 import {
   buildDynamicQrPhDataUrl,
   DynamicQrPhBuildResult,
@@ -37,7 +37,7 @@ function sanitizeFileName(name: string): string {
     .replace(/[^a-zA-Z0-9._-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
-  return cleaned || 'payment-qr.png';
+  return cleaned || 'dynamic-qrph.png';
 }
 
 function getExtensionFromMime(mime: string): string {
@@ -146,31 +146,42 @@ export function DynamicQrPhCode({
   allowDownload = true,
   downloadFileName,
 }: DynamicQrPhCodeProps) {
-  const [built, setBuilt] = useState<DynamicQrPhBuildResult>(() => ({
-    qrDataUrl: qrImageUrl || '',
+  const [built, setBuilt] = useState<DynamicQrPhBuildResult>({
+    qrDataUrl: '',
     isDynamicQrPh: false,
-  }));
+  });
+  const [isGenerating, setIsGenerating] = useState<boolean>(Boolean(qrImageUrl));
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
   useEffect(() => {
     if (!qrImageUrl) {
       setBuilt({ qrDataUrl: '', isDynamicQrPh: false });
+      setIsGenerating(false);
       return;
     }
     if (typeof exactAmount !== 'number' || !Number.isFinite(exactAmount) || exactAmount <= 0) {
-      setBuilt({ qrDataUrl: qrImageUrl, isDynamicQrPh: false });
+      setBuilt({ qrDataUrl: '', isDynamicQrPh: false });
+      setIsGenerating(true);
       return;
     }
 
     let active = true;
-    setBuilt({ qrDataUrl: qrImageUrl, isDynamicQrPh: false });
+    setIsGenerating(true);
+    setBuilt({ qrDataUrl: '', isDynamicQrPh: false });
+
     buildDynamicQrPhDataUrl(qrImageUrl, exactAmount)
       .then((res) => {
-        if (active) setBuilt(res);
+        if (active) {
+          setBuilt(res);
+          setIsGenerating(false);
+        }
       })
       .catch(() => {
-        if (active) setBuilt({ qrDataUrl: qrImageUrl, isDynamicQrPh: false });
+        if (active) {
+          setBuilt({ qrDataUrl: '', isDynamicQrPh: false });
+          setIsGenerating(false);
+        }
       });
 
     return () => {
@@ -184,13 +195,45 @@ export function DynamicQrPhCode({
     return () => window.clearTimeout(timer);
   }, [downloaded]);
 
-  if (!built.qrDataUrl) return null;
+  if (!qrImageUrl) return null;
+
+  if (isGenerating) {
+    return (
+      <div className={wrapperClassName}>
+        <div className="w-36 h-36 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col items-center justify-center gap-2 text-slate-500 p-3 text-center">
+          <Loader2 className="w-5 h-5 animate-spin text-slate-700" />
+          <span className="text-[11px] font-semibold">Generating Dynamic QR Ph...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!built.isDynamicQrPh || !built.qrDataUrl) {
+    return (
+      <div className={wrapperClassName}>
+        <div className="max-w-[230px] rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-center space-y-1">
+          <AlertCircle className="w-4 h-4 text-amber-700 mx-auto" />
+          <p className="text-[11px] font-bold text-amber-950">
+            Dynamic QR Ph Unavailable
+          </p>
+          <p className="text-[10px] text-amber-800 leading-snug">
+            Uploaded QR could not be converted into a Dynamic QR Ph. Transfer exact{' '}
+            <span className="font-mono font-bold">
+              {currencySymbol}
+              {typeof exactAmount === 'number' && exactAmount > 0 ? exactAmount.toFixed(2) : '—'}
+            </span>{' '}
+            to the account number instead.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const resolvedFileName =
     downloadFileName ||
     (typeof exactAmount === 'number' && Number.isFinite(exactAmount) && exactAmount > 0
-      ? `payment-qr-${exactAmount.toFixed(2).replace('.', '-')}.png`
-      : 'payment-qr.png');
+      ? `dynamic-qrph-${exactAmount.toFixed(2).replace('.', '-')}.png`
+      : 'dynamic-qrph.png');
 
   const handleDownload = async () => {
     if (!built.qrDataUrl || isDownloading) return;
@@ -208,12 +251,12 @@ export function DynamicQrPhCode({
       <div className="p-2 bg-white rounded-2xl border border-slate-200 shadow-xs inline-flex items-center justify-center">
         <img src={built.qrDataUrl} alt={alt} className={imgClassName} />
       </div>
-      {showDynamicBadge && built.isDynamicQrPh && typeof exactAmount === 'number' && exactAmount > 0 && (
+      {showDynamicBadge && typeof exactAmount === 'number' && exactAmount > 0 && (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
           <Sparkles className="w-3 h-3 shrink-0" />
           <span>
-            Exact {currencySymbol}
-            {exactAmount.toFixed(2)} encoded in QR Ph
+            Dynamic QR Ph · Exact {currencySymbol}
+            {exactAmount.toFixed(2)}
           </span>
         </span>
       )}
