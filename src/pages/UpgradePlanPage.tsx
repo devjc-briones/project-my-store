@@ -298,6 +298,44 @@ export function UpgradePlanPage() {
       });
   }, [confirmGatewaySubscription, pushToast]);
 
+  // Verify any hydrated pending subscription transaction against the payment gateway on mount/reload
+  useEffect(() => {
+    const refId = pendingSubscriptionTx?.referenceId;
+    if (!refId || paymentModalOpen) return;
+    let active = true;
+
+    fetchPaymentSessionByReference(refId)
+      .then(async (session) => {
+        if (!active) return;
+        if (session.status === 'cancelled' || session.status === 'expired') {
+          writeCachedSubscriptionSession(null);
+          await cancelPendingSubscriptionTransaction(refId);
+        } else if (session.status === 'paid') {
+          writeCachedSubscriptionSession(null);
+          await confirmGatewaySubscription({
+            referenceId: session.referenceCode,
+            planId: 'pro',
+            amount: session.baseAmount,
+            paymentMethod:
+              session.channelLabel || pendingSubscriptionTx.paymentMethod || 'Local Payment',
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore if session is in-memory only or server restarted
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    pendingSubscriptionTx?.referenceId,
+    pendingSubscriptionTx?.paymentMethod,
+    paymentModalOpen,
+    cancelPendingSubscriptionTransaction,
+    confirmGatewaySubscription,
+  ]);
+
   // Countdown tick while waiting for payment
   useEffect(() => {
     if (!paymentModalOpen || !paymentSession || paymentSession.status !== 'awaiting_payment') return;

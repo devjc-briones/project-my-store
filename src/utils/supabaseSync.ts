@@ -402,7 +402,37 @@ export async function deletePendingSubscriptionFromSupabase(
   if (!isSupabaseConfigured) return { success: true };
   const client = getSupabaseClient();
   if (!client) return { success: false, error: 'Database client not initialized.' };
+  const nowIso = new Date().toISOString();
   try {
+    let intentQuery = client
+      .from('payment_intents')
+      .update({
+        status: 'cancelled',
+        expires_at: nowIso,
+        updated_at: nowIso,
+      } as any)
+      .eq('reference_code', referenceId)
+      .eq('status', 'awaiting_payment');
+    if (userId && isUuid(userId)) {
+      intentQuery = intentQuery.eq('user_id', userId);
+    }
+    const { error: intentErr } = await intentQuery;
+    if (intentErr) {
+      let fallbackIntentQuery = client
+        .from('payment_intents')
+        .update({
+          status: 'expired',
+          expires_at: nowIso,
+          updated_at: nowIso,
+        } as any)
+        .eq('reference_code', referenceId)
+        .eq('status', 'awaiting_payment');
+      if (userId && isUuid(userId)) {
+        fallbackIntentQuery = fallbackIntentQuery.eq('user_id', userId);
+      }
+      await fallbackIntentQuery;
+    }
+
     let query = client
       .from('subscriptions')
       .delete()

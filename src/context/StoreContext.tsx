@@ -60,6 +60,7 @@ import { AppRoute, buildRoutePath, parseRoute } from '../router/routes';
 
 const STORAGE_KEY = 'mystore_saas_state_v2';
 const NOTIF_STATE_STORAGE_PREFIX = 'mystore_notif_state_v1:';
+const CANCELLED_SUB_REFS_STORAGE_PREFIX = 'mystore_cancelled_sub_refs_v1:';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function resolveUserRole(u: any): { role: Roles; roleId: 1 | 2 | 3 } {
@@ -129,6 +130,34 @@ function saveLocalNotificationState(
     window.localStorage.setItem(
       `${NOTIF_STATE_STORAGE_PREFIX}${userId}`,
       JSON.stringify({ readIds: dedupRead, dismissedIds: dedupDismissed })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadCancelledSubRefs(userId?: string | null): Set<string> {
+  if (!userId || typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(`${CANCELLED_SUB_REFS_STORAGE_PREFIX}${userId}`);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCancelledSubRef(userId: string | null | undefined, referenceId: string): void {
+  if (!userId || !referenceId || typeof window === 'undefined') return;
+  try {
+    const existing = loadCancelledSubRefs(userId);
+    existing.add(referenceId.trim());
+    const nextList = Array.from(existing).slice(-200);
+    window.localStorage.setItem(
+      `${CANCELLED_SUB_REFS_STORAGE_PREFIX}${userId}`,
+      JSON.stringify(nextList)
     );
   } catch {
     // Ignore storage quota errors
@@ -425,6 +454,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         let dbOrderItems: any[] | null = null;
         let dbPayments: any[] | null = null;
         let dbSubs: any[] | null = null;
+        let dbSubIntents: any[] | null = null;
         let dbNotifications: any[] | null = null;
         let dbNotifStates: any[] | null = null;
         let usersFetchFailed = false;
@@ -436,6 +466,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             orderItemsRes,
             paymentsRes,
             subsRes,
+            subIntentsRes,
             notificationsRes,
             notifStatesRes,
           ] = await Promise.all([
@@ -444,6 +475,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             client!.from('order_items').select('*'),
             client!.from('store_product_payments').select('*'),
             client!.from('subscriptions').select('*'),
+            client!
+              .from('payment_intents')
+              .select('reference_code, status, expires_at')
+              .eq('user_id', sessionUserId)
+              .eq('target_type', 'subscription')
+              .then(
+                (r) => r,
+                () => ({ data: null, error: null })
+              ),
             client!.from('notifications').select('*'),
             client!
               .from('user_notification_states')
@@ -476,6 +516,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           dbOrderItems = orderItemsRes.data;
           dbPayments = paymentsRes.data;
           dbSubs = subsRes.data;
+          dbSubIntents = subIntentsRes?.data || null;
           dbNotifications = notificationsRes.data;
           dbNotifStates = notifStatesRes.error ? null : notifStatesRes.data;
         }
@@ -939,6 +980,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               );
             }
 
+            const dbCancelledRefs = new Set<string>(
+              (dbSubIntents || [])
+                .filter(
+                  (pi: any) =>
+                    typeof pi?.reference_code === 'string' &&
+                    (pi.status === 'cancelled' ||
+                      pi.status === 'expired' ||
+                      (pi.status === 'awaiting_payment' &&
+                        pi.expires_at &&
+                        new Date(pi.expires_at).getTime() <= Date.now()))
+                )
+                .map((pi: any) => pi.reference_code)
+            );
+            const localCancelledRefs = loadCancelledSubRefs(resolvedUserId);
+            const filteredMappedSubs = mappedSubs.filter(
+              (sub) =>
+                !(
+                  sub.status === 'pending' &&
+                  (localCancelledRefs.has(sub.referenceId) ||
+                    dbCancelledRefs.has(sub.referenceId))
+                )
+            );
+
             return {
               ...prev,
               users: mappedUsers,
@@ -947,7 +1011,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               products: mappedProducts,
               paymentSettingsByStore,
               placedOrders: mappedOrders,
-              subscriptionTransactions: mappedSubs,
+              subscriptionTransactions: filteredMappedSubs,
               platformPaymentSettings: {
                 channels: dbChannels ? mappedChannels : (prev.platformPaymentSettings?.channels || []),
                 proMonthlyPrice:
@@ -2893,15 +2957,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const cancelPendingSubscriptionTransaction = useCallback(
     async (referenceId: string) => {
       if (!referenceId) return;
-      setState((prev) => ({
-        ...prev,
-        subscriptionTransactions: (prev.subscriptionTransactions ?? []).filter(
-          (t) => !(t.referenceId === referenceId && t.status === 'pending')
-        ),
-      }));
-      await deletePendingSubscriptionFromSupabase(referenceId, state.currentUser?.id).catch(
-        () => undefined
-      );
+      const uid = state.currentUser?.id;
+      saveCancelledSubRef(uid, referenceId);
+
+      let matchedTxId: string | undefined;
+      setState((prev) => {
+        const targetTx = (prev.subscriptionTransactions ?? []).find(
+          (t) => t.referenceId === referenceId && t.status === 'pending'
+        );
+        matchedTxId = targetTx?.id;
+        const notifKey = matchedTxId ? `sub_${matchedTxId}_pending` : undefined;
+        const nextDismissed = notifKey
+          ? Array.from(new Set([...(prev.dismissedNotificationIds ?? []), notifKey]))
+          : prev.dismissedNotificationIds;
+        if (notifKey && uid) {
+          saveLocalNotificationState(uid, prev.readNotificationIds ?? [], nextDismissed ?? []);
+        }
+        return {
+          ...prev,
+          subscriptionTransactions: (prev.subscriptionTransactions ?? []).filter(
+            (t) => !(t.referenceId === referenceId && t.status === 'pending')
+          ),
+          dismissedNotificationIds: nextDismissed,
+        };
+      });
+
+      if (matchedTxId && uid) {
+        syncUserNotificationStatesToSupabase(uid, [`sub_${matchedTxId}_pending`], 'dismiss').catch(
+          () => undefined
+        );
+      }
+
+      await deletePendingSubscriptionFromSupabase(referenceId, uid).catch(() => undefined);
     },
     [state.currentUser?.id]
   );

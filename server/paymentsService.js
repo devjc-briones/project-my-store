@@ -580,7 +580,7 @@ async function fetchPaymongoSessionPaidState(externalSessionId) {
   }
 }
 
-async function persistIntentToSupabase(intent, accessToken) {
+async function persistIntentToSupabase(intent, accessToken, isNewInsert = false) {
   const client = getSupabaseAdminClient() || getSupabaseAnonOrScopedClient(accessToken);
   if (!client) return;
   const payload = {
@@ -610,28 +610,43 @@ async function persistIntentToSupabase(intent, accessToken) {
     updated_at: intent.updatedAt,
   };
   try {
-    const { error } = await client.from('payment_intents').upsert(payload, { onConflict: 'id' });
+    if (isNewInsert) {
+      await client.from('payment_intents').upsert(payload, { onConflict: 'id' });
+      return;
+    }
+
+    const updateFields = {
+      status: intent.status,
+      matched_alert_reference: intent.matchedAlertReference ?? null,
+      paid_at: intent.paidAt ?? null,
+      expires_at: intent.expiresAt,
+      updated_at: intent.updatedAt,
+    };
+
+    const { error } = await client
+      .from('payment_intents')
+      .update(updateFields)
+      .eq('id', intent.id);
+
     // If an older DB schema doesn't yet allow status='cancelled' in CHECK constraint, mark expired immediately
     if (error && intent.status === 'cancelled') {
       await client
         .from('payment_intents')
-        .upsert(
-          {
-            ...payload,
-            status: 'expired',
-            expires_at: intent.updatedAt,
-          },
-          { onConflict: 'id' }
-        );
+        .update({
+          ...updateFields,
+          status: 'expired',
+          expires_at: intent.updatedAt,
+        })
+        .eq('id', intent.id);
     }
   } catch {
     // Table may not exist yet in legacy deployments
   }
 }
 
-async function loadIntentFromSupabase(intentId) {
+async function loadIntentFromSupabase(intentId, accessToken) {
   if (!UUID_REGEX.test(intentId)) return null;
-  const client = getSupabaseAdminClient();
+  const client = getSupabaseAdminClient() || getSupabaseAnonOrScopedClient(accessToken);
   if (!client) return null;
   try {
     const { data } = await client
@@ -886,13 +901,15 @@ export async function createPaymentSession(params) {
   };
 
   memoryIntents.set(record.id, record);
-  await persistIntentToSupabase(record, params.accessToken);
+  await persistIntentToSupabase(record, params.accessToken, true);
   return { intent: record };
 }
 
 export async function getPaymentSessionStatus(params) {
   pruneExpiredMemoryIntents();
-  let intent = memoryIntents.get(params.intentId) || (await loadIntentFromSupabase(params.intentId));
+  let intent =
+    memoryIntents.get(params.intentId) ||
+    (await loadIntentFromSupabase(params.intentId, params.accessToken));
   if (!intent) {
     return { error: 'Payment session not found.', statusCode: 404 };
   }
@@ -928,7 +945,9 @@ export async function getPaymentSessionStatus(params) {
 
 export async function cancelPaymentSession(params) {
   pruneExpiredMemoryIntents();
-  let intent = memoryIntents.get(params.intentId) || (await loadIntentFromSupabase(params.intentId));
+  let intent =
+    memoryIntents.get(params.intentId) ||
+    (await loadIntentFromSupabase(params.intentId, params.accessToken));
   if (!intent) {
     return { error: 'Payment session not found.', statusCode: 404 };
   }

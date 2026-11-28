@@ -1669,6 +1669,17 @@ create policy "payment_intents_insert_auth_or_store" on public.payment_intents
     and status = 'awaiting_payment'
   );
 
+drop policy if exists "payment_intents_update_owner_or_admin" on public.payment_intents;
+create policy "payment_intents_update_owner_or_admin" on public.payment_intents
+  for update using (
+    user_id = auth.uid()
+    or public.current_user_role_id() = 1
+  )
+  with check (
+    (user_id = auth.uid() and status in ('cancelled', 'expired'))
+    or public.current_user_role_id() = 1
+  );
+
 drop policy if exists "incoming_payment_alerts_admin_only" on public.incoming_payment_alerts;
 create policy "incoming_payment_alerts_admin_only" on public.incoming_payment_alerts
   for select using (public.current_user_role_id() = 1);
