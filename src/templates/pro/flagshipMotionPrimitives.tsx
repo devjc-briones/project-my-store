@@ -6,7 +6,6 @@ import {
   useMotionValue,
   useReducedMotion,
   useSpring,
-  type MotionStyle,
 } from 'motion/react';
 
 /* ── Magic UI BorderBeam (theme-reactive border light tracer) ─────────────── */
@@ -52,25 +51,19 @@ export function FlagshipBorderBeam({
         maskClip: 'padding-box, border-box',
       }}
     >
-      <motion.div
-        className="absolute aspect-square"
+      <div
+        className={`flagship-border-beam absolute aspect-square ${
+          reverse ? 'flagship-border-beam-reverse' : ''
+        }`}
         style={
           {
             width: size,
             offsetPath: `rect(0 auto auto 0 round ${Math.max(0, borderRadiusPx)}px)`,
             background: `linear-gradient(to left, ${colorFrom}, ${colorTo}, transparent)`,
-          } as MotionStyle
+            '--beam-duration': `${duration}s`,
+            '--beam-delay': `${delay}s`,
+          } as React.CSSProperties
         }
-        initial={{ offsetDistance: '0%' }}
-        animate={{
-          offsetDistance: reverse ? ['100%', '0%'] : ['0%', '100%'],
-        }}
-        transition={{
-          repeat: Infinity,
-          ease: 'linear',
-          duration,
-          delay,
-        }}
       />
     </div>
   );
@@ -375,9 +368,9 @@ export function FlagshipAnimatedBeam({
 
   if (!pathD || svgDimensions.width === 0) return null;
 
-  const coords = reverse
-    ? { x1: ['95%', '-10%'], x2: ['105%', '0%'] }
-    : { x1: ['5%', '110%'], x2: ['-5%', '100%'] };
+  const span = svgDimensions.width;
+  const x1Values = reverse ? `${span * 1.1};${-span * 0.25}` : `${-span * 0.15};${span * 1.2}`;
+  const x2Values = reverse ? `${span * 1.25};${-span * 0.1}` : `${-span * 0.3};${span * 1.05}`;
 
   return (
     <svg
@@ -404,29 +397,39 @@ export function FlagshipAnimatedBeam({
             strokeLinecap="round"
           />
           <defs>
-            <motion.linearGradient
+            <linearGradient
               id={id}
               gradientUnits="userSpaceOnUse"
-              initial={{ x1: '0%', x2: '0%', y1: '0%', y2: '0%' }}
-              animate={{
-                x1: coords.x1,
-                x2: coords.x2,
-                y1: ['0%', '0%'],
-                y2: ['0%', '0%'],
-              }}
-              transition={{
-                delay,
-                duration,
-                ease: [0.16, 1, 0.3, 1],
-                repeat: Infinity,
-                repeatDelay: 0.4,
-              }}
+              x1={reverse ? span * 1.1 : -span * 0.15}
+              x2={reverse ? span * 1.25 : -span * 0.3}
+              y1={0}
+              y2={0}
             >
+              <animate
+                attributeName="x1"
+                values={x1Values}
+                dur={`${duration}s`}
+                begin={`${delay}s`}
+                repeatCount="indefinite"
+                calcMode="spline"
+                keyTimes="0;1"
+                keySplines="0.16 1 0.3 1"
+              />
+              <animate
+                attributeName="x2"
+                values={x2Values}
+                dur={`${duration}s`}
+                begin={`${delay}s`}
+                repeatCount="indefinite"
+                calcMode="spline"
+                keyTimes="0;1"
+                keySplines="0.16 1 0.3 1"
+              />
               <stop stopColor={gradientStartColor} stopOpacity="0" />
               <stop stopColor={gradientStartColor} />
               <stop offset="40%" stopColor={gradientStopColor} />
               <stop offset="100%" stopColor={gradientStopColor} stopOpacity="0" />
-            </motion.linearGradient>
+            </linearGradient>
           </defs>
         </>
       )}

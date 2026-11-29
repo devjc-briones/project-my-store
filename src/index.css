@@ -533,6 +533,24 @@
   animation-play-state: paused;
 }
 
+@keyframes flagshipBorderBeam {
+  0% {
+    offset-distance: 0%;
+  }
+  100% {
+    offset-distance: 100%;
+  }
+}
+
+.flagship-border-beam {
+  offset-distance: 0%;
+  animation: flagshipBorderBeam var(--beam-duration, 7.5s) linear var(--beam-delay, 0s) infinite;
+}
+
+.flagship-border-beam-reverse {
+  animation-direction: reverse;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .burger-line,
   .dash-morph-layer,
@@ -559,7 +577,8 @@
   .flagship-drawer-item,
   .flagship-shimmer-slide,
   .flagship-spin-around,
-  .flagship-marquee-track {
+  .flagship-marquee-track,
+  .flagship-border-beam {
     transition: none;
     animation: none;
   }

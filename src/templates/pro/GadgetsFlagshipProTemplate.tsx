@@ -576,12 +576,12 @@ export function GadgetsFlagshipProTemplate({
                     }}
                   >
                     <FlagshipBorderBeam
-                      size={128}
-                      duration={7.5}
+                      size={132}
+                      duration={6.8}
                       borderWidth={1.5}
                       borderRadiusPx={heroBorderRadiusPx}
-                      colorFrom={theme.primaryColor}
-                      colorTo={theme.accentTextColor}
+                      colorFrom={theme.accentTextColor}
+                      colorTo={theme.primaryColor}
                     />
 
                     <div
