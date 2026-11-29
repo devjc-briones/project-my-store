@@ -433,3 +433,66 @@ export function FlagshipAnimatedBeam({
     </svg>
   );
 }
+
+/* ── Magic UI Marquee (precision hardware capability strip) ───────────────── */
+
+interface FlagshipSpecMarqueeProps {
+  items: string[];
+  textColor: string;
+  accentColor: string;
+  borderColor: string;
+  backgroundColor: string;
+}
+
+export function FlagshipSpecMarquee({
+  items,
+  textColor,
+  accentColor,
+  borderColor,
+  backgroundColor,
+}: FlagshipSpecMarqueeProps) {
+  return (
+    <div
+      className="flagship-marquee-group relative flex overflow-hidden border-y py-2.5 select-none"
+      style={
+        {
+          '--duration': '32s',
+          '--gap': '2rem',
+          borderColor,
+          backgroundColor,
+          WebkitMaskImage:
+            'linear-gradient(to right, transparent, black 8%, black 92%, transparent)',
+          maskImage:
+            'linear-gradient(to right, transparent, black 8%, black 92%, transparent)',
+        } as React.CSSProperties
+      }
+    >
+      {[0, 1, 2].map((trackIdx) => (
+        <div
+          key={trackIdx}
+          aria-hidden={trackIdx > 0 ? true : undefined}
+          className="flagship-marquee-track flex shrink-0 items-center gap-8 pr-8"
+        >
+          {items.map((label, itemIdx) => (
+            <div key={`${trackIdx}-${itemIdx}`} className="flex items-center gap-8 whitespace-nowrap">
+              <span
+                className="font-mono text-[11px] font-medium tracking-wider uppercase"
+                style={{ color: textColor }}
+              >
+                {label}
+              </span>
+              <span
+                aria-hidden="true"
+                className="text-xs font-bold"
+                style={{ color: accentColor }}
+              >
+                &bull;
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+

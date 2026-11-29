@@ -515,6 +515,24 @@
   animation: flagshipSpinAround calc(var(--speed, 3.2s) * 2) infinite linear;
 }
 
+@keyframes flagshipMarquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(calc(-100% - var(--gap, 2rem)), 0, 0);
+  }
+}
+
+.flagship-marquee-track {
+  animation: flagshipMarquee var(--duration, 34s) linear infinite;
+  will-change: transform;
+}
+
+.flagship-marquee-group:hover .flagship-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .burger-line,
   .dash-morph-layer,
@@ -540,7 +558,8 @@
   .pro-btn-press,
   .flagship-drawer-item,
   .flagship-shimmer-slide,
-  .flagship-spin-around {
+  .flagship-spin-around,
+  .flagship-marquee-track {
     transition: none;
     animation: none;
   }

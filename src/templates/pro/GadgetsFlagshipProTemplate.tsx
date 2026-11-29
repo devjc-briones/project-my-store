@@ -42,6 +42,7 @@ import {
   FlagshipMagicCard,
   FlagshipNumberTicker,
   FlagshipShimmerCta,
+  FlagshipSpecMarquee,
 } from './flagshipMotionPrimitives';
 
 const FLAGSHIP_SPECS = [
@@ -49,6 +50,27 @@ const FLAGSHIP_SPECS = [
   { chassis: 'Anodized Frame', io: 'Low-Latency Wireless', coverage: '24M Warranty' },
   { chassis: 'GaN III Thermal', io: 'Multi-Port Smart Sync', coverage: '24M Warranty' },
 ];
+
+const ARCHITECTURE_NODES = [
+  {
+    id: 'chassis',
+    title: 'CNC Chassis',
+    sub: '6063 Alloy',
+    detail: 'Bead-blasted 6063 aluminum unibody milled to ±0.05mm tolerance with zero-rattle silicone isolation.',
+  },
+  {
+    id: 'core',
+    title: 'Precision Core',
+    sub: 'QC Tested',
+    detail: 'Bench-calibrated switches, high-efficiency GaN power delivery, and low-latency wireless firmware.',
+  },
+  {
+    id: 'warranty',
+    title: '24M Swap',
+    sub: 'Insured',
+    detail: '24-month local direct-replacement warranty with foam-sealed same-day insured courier dispatch.',
+  },
+] as const;
 
 export function GadgetsFlagshipProTemplate({
   store,
@@ -135,6 +157,7 @@ export function GadgetsFlagshipProTemplate({
   const [bagCount, setBagCount] = useState(0);
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
+  const [activeArchNode, setActiveArchNode] = useState<'chassis' | 'core' | 'warranty'>('core');
   const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Refs for Magic UI AnimatedBeam architecture diagram
@@ -151,7 +174,6 @@ export function GadgetsFlagshipProTemplate({
     };
   }, []);
 
-  // Reset active category if catalog categories changed
   useEffect(() => {
     if (!categories.includes(activeCategory)) {
       setActiveCategory('All');
@@ -246,7 +268,7 @@ export function GadgetsFlagshipProTemplate({
   const accentWord = nameWords.slice(1).join(' ');
 
   const headerNavItems: Array<{ id: 'home' | 'products' | 'info-settings'; label: string }> = [
-    { id: 'home', label: 'Home' },
+    { id: 'home', label: 'Overview' },
     { id: 'products', label: 'Catalog' },
     ...(currentBuyer ? [{ id: 'info-settings' as const, label: 'Info Settings' }] : []),
   ];
@@ -254,6 +276,17 @@ export function GadgetsFlagshipProTemplate({
   const spotlightColor = theme.isDark
     ? theme.accentTextColor
     : theme.primaryColor;
+
+  const dotPatternBg = theme.isDark
+    ? 'radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)'
+    : 'radial-gradient(rgba(15,23,42,0.09) 1px, transparent 1px)';
+
+  const leadProduct = displayItems[0];
+  const activeNodeSpec =
+    ARCHITECTURE_NODES.find((node) => node.id === activeArchNode) ?? ARCHITECTURE_NODES[1];
+
+  const useSpotlightLeadCard =
+    currentPage === 'home' && !isMobile && (displayedItems.length === 1 || displayedItems.length === 3);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -265,36 +298,50 @@ export function GadgetsFlagshipProTemplate({
           fontFamily: theme.bodyFontFamily,
         }}
       >
-        {/* Fixed Top Navigation Bar */}
+        <TemplateAnnouncementBar store={store} theme={theme} />
+
+        {/* Floating Dynamic-Island Command Dock Header */}
         <header
           className={`${
-            isPreview ? 'relative' : 'fixed top-0 inset-x-0'
-          } z-40 w-full backdrop-blur-md border-b`}
-          style={{
-            backgroundColor: theme.isDark
-              ? 'rgba(19, 28, 49, 0.92)'
-              : 'rgba(255, 255, 255, 0.94)',
-            borderColor: theme.borderColor,
-          }}
+            isPreview ? 'sticky top-0' : 'fixed top-0 inset-x-0'
+          } z-40 w-full px-3 sm:px-6 pt-2.5 pb-1.5 pointer-events-none`}
         >
-          <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-            {/* Left: Brand Emblem + Wordmark */}
+          <div
+            className={`pointer-events-auto max-w-5xl mx-auto px-3 sm:px-4 min-h-[56px] py-1.5 flex items-center justify-between gap-2.5 border backdrop-blur-xl ${cardRadiusClass}`}
+            style={{
+              backgroundColor: theme.isDark
+                ? 'rgba(19, 28, 49, 0.88)'
+                : 'rgba(255, 255, 255, 0.90)',
+              borderColor: theme.borderColor,
+              boxShadow: theme.isDark
+                ? '0 12px 32px -12px rgba(2, 6, 23, 0.85), 0 1px 0 0 rgba(255,255,255,0.06) inset'
+                : '0 12px 30px -14px rgba(15, 23, 42, 0.16), 0 1px 0 0 rgba(255,255,255,0.95) inset',
+            }}
+          >
+            {/* Left: Non-clipping Brand Logo + Wordmark */}
             <button
               type="button"
               onClick={() => navigateStorePage('home')}
-              className="flex items-center gap-2.5 min-w-0 focus:outline-none focus-visible:ring-2 group cursor-pointer text-left"
+              className="flex items-center gap-2.5 min-w-0 py-0.5 focus:outline-none focus-visible:ring-2 group cursor-pointer text-left"
             >
               {store.branding.logoImageUrl ? (
-                <img
-                  src={store.branding.logoImageUrl}
-                  alt={displayStoreName}
-                  referrerPolicy="no-referrer"
-                  className={`w-8 h-8 object-cover border shrink-0 group-hover:scale-105 transition-transform duration-200 ${theme.chipRadiusClass}`}
-                  style={{ borderColor: theme.borderColor }}
-                />
+                <div
+                  className={`w-9 h-9 p-0.5 border flex items-center justify-center shrink-0 overflow-hidden group-hover:scale-105 transition-transform duration-200 ${theme.chipRadiusClass}`}
+                  style={{
+                    backgroundColor: theme.subtleBg,
+                    borderColor: theme.borderColor,
+                  }}
+                >
+                  <img
+                    src={store.branding.logoImageUrl}
+                    alt={displayStoreName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
               ) : (
                 <div
-                  className={`w-8 h-8 flex items-center justify-center shadow-[inset_0_-1.5px_0_rgba(0,0,0,0.22)] group-hover:scale-105 transition-transform duration-200 shrink-0 ${theme.chipRadiusClass}`}
+                  className={`w-9 h-9 flex items-center justify-center shadow-[inset_0_-1.5px_0_rgba(0,0,0,0.24)] group-hover:scale-105 transition-transform duration-200 shrink-0 ${theme.chipRadiusClass}`}
                   style={{
                     backgroundColor: theme.primaryColor,
                     color: theme.onPrimaryText,
@@ -304,7 +351,7 @@ export function GadgetsFlagshipProTemplate({
                 </div>
               )}
               <span
-                className="font-extrabold text-[17px] sm:text-[18px] tracking-tight leading-none truncate"
+                className="font-extrabold text-[16px] sm:text-[18px] tracking-tight leading-snug py-0.5 truncate"
                 style={{ fontFamily: theme.headingFontFamily, color: theme.textPrimary }}
               >
                 {primaryWord}
@@ -314,40 +361,65 @@ export function GadgetsFlagshipProTemplate({
               </span>
             </button>
 
-            {/* Right: Shared layoutId Nav Tabs + Tactile Bag + Morphing Burger */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Center: Recessed Track Navigation (Cult UI layoutId sliding thumb) */}
+            {!isMobile && (
+              <nav
+                aria-label="Storefront sections"
+                className={`hidden md:flex items-center gap-0.5 p-1 border ${theme.buttonRadiusClass}`}
+                style={{
+                  backgroundColor: theme.subtleBg,
+                  borderColor: theme.borderColor,
+                }}
+              >
+                {headerNavItems.map((navItem) => {
+                  const isActive = currentPage === navItem.id;
+                  return (
+                    <button
+                      key={navItem.id}
+                      type="button"
+                      onClick={() => navigateStorePage(navItem.id)}
+                      className={`relative px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${innerPillRadiusClass}`}
+                      style={{
+                        color: isActive ? theme.onPrimaryText : theme.textMuted,
+                      }}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="flagship-header-nav-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className={`absolute inset-0 z-0 shadow-[inset_0_-1.5px_0_rgba(0,0,0,0.2)] ${innerPillRadiusClass}`}
+                          style={{ backgroundColor: theme.primaryColor }}
+                        />
+                      )}
+                      <motion.span layout="position" className="relative z-10">
+                        {navItem.label}
+                      </motion.span>
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+
+            {/* Right: Track Action + Tactile Bag + Burger Menu */}
+            <div className="flex items-center gap-1.5 shrink-0">
               {!isMobile && (
-                <nav
-                  aria-label="Storefront sections"
-                  className="hidden md:flex items-center gap-1 mr-1"
+                <button
+                  type="button"
+                  onClick={onOpenTrackOrder}
+                  aria-label="Track Order"
+                  className={`hidden sm:inline-flex items-center gap-1.5 h-9 px-2.5 border text-xs font-semibold transition-opacity hover:opacity-85 cursor-pointer whitespace-nowrap ${theme.buttonRadiusClass}`}
+                  style={{
+                    backgroundColor: theme.subtleBg,
+                    borderColor: theme.borderColor,
+                    color: theme.textPrimary,
+                  }}
                 >
-                  {headerNavItems.map((navItem) => {
-                    const isActive = currentPage === navItem.id;
-                    return (
-                      <button
-                        key={navItem.id}
-                        type="button"
-                        onClick={() => navigateStorePage(navItem.id)}
-                        className={`relative px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${innerPillRadiusClass}`}
-                        style={{
-                          color: isActive ? theme.onPrimaryText : theme.textMuted,
-                        }}
-                      >
-                        {isActive && (
-                          <motion.span
-                            layoutId="flagship-header-nav-pill"
-                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                            className={`absolute inset-0 -z-0 shadow-[inset_0_-1.5px_0_rgba(0,0,0,0.2)] ${innerPillRadiusClass}`}
-                            style={{ backgroundColor: theme.primaryColor }}
-                          />
-                        )}
-                        <motion.span layout="position" className="relative z-10">
-                          {navItem.label}
-                        </motion.span>
-                      </button>
-                    );
-                  })}
-                </nav>
+                  <PackageSearch
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: theme.accentTextColor }}
+                  />
+                  <span>Track</span>
+                </button>
               )}
 
               <motion.button
@@ -386,7 +458,7 @@ export function GadgetsFlagshipProTemplate({
                 aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
                 aria-expanded={mobileMenuOpen}
                 onClick={() => setMobileMenuOpen((prev) => !prev)}
-                className={`relative z-50 w-10 h-10 -mr-1 flex items-center justify-center border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 ${theme.buttonRadiusClass} ${
+                className={`relative z-50 w-9 h-9 flex items-center justify-center border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 ${theme.buttonRadiusClass} ${
                   mobileMenuOpen ? 'menu-open' : ''
                 }`}
                 style={{
@@ -398,7 +470,7 @@ export function GadgetsFlagshipProTemplate({
                 <span className="sr-only">
                   {mobileMenuOpen ? 'Close menu' : 'Open menu'}
                 </span>
-                <div className="w-[19px] h-[16px] flex flex-col justify-between items-center pointer-events-none">
+                <div className="w-[17px] h-[14px] flex flex-col justify-between items-center pointer-events-none">
                   <span
                     className="burger-line line-1 block w-full h-[2px] rounded-full"
                     style={{ backgroundColor: theme.textPrimary }}
@@ -428,7 +500,7 @@ export function GadgetsFlagshipProTemplate({
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.22 }}
                     onClick={() => setMobileMenuOpen(false)}
-                    className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px]"
+                    className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px] pointer-events-auto"
                   />
                 )}
               </AnimatePresence>
@@ -458,8 +530,8 @@ export function GadgetsFlagshipProTemplate({
           )}
         </header>
 
-        {/* Spacer matching fixed header height in live storefront */}
-        {!isPreview && <div className="h-14 shrink-0" aria-hidden="true" />}
+        {/* Spacer matching floating dock header height in live storefront */}
+        {!isPreview && <div className="h-[72px] shrink-0" aria-hidden="true" />}
 
         {/* Live Storefront Backdrop & Floating Drawer */}
         {!isPreview && (
@@ -502,10 +574,8 @@ export function GadgetsFlagshipProTemplate({
           </>
         )}
 
-        <TemplateAnnouncementBar store={store} theme={theme} />
-
         {/* Main Content Container */}
-        <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-4 space-y-4">
+        <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-4 space-y-5">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={currentPage}
@@ -513,24 +583,26 @@ export function GadgetsFlagshipProTemplate({
               animate={{ opacity: 1, y: 0 }}
               exit={prefersReduced ? undefined : { opacity: 0, y: -6 }}
               transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="space-y-4"
+              className="space-y-5"
             >
               {currentPage === 'home' && (
                 <>
-                  {/* Flagship Hero Stage with BorderBeam + Machined Media Bezel */}
+                  {/* ── Industrial Bento Stage Hero (DotPattern + BorderBeam + Dual Bento Column) ── */}
                   <section
                     className={`relative border overflow-hidden ${cardRadiusClass}`}
                     style={{
                       backgroundColor: theme.cardBg,
                       borderColor: theme.borderColor,
+                      backgroundImage: dotPatternBg,
+                      backgroundSize: '18px 18px',
                       boxShadow: theme.isDark
-                        ? '0 1px 0 0 rgba(255,255,255,0.05) inset, 0 20px 44px -22px rgba(2,6,23,0.75)'
-                        : '0 1px 0 0 rgba(255,255,255,0.9) inset, 0 18px 36px -24px rgba(15,23,42,0.16)',
+                        ? '0 1px 0 0 rgba(255,255,255,0.05) inset, 0 24px 48px -24px rgba(2,6,23,0.85)'
+                        : '0 1px 0 0 rgba(255,255,255,0.9) inset, 0 22px 44px -26px rgba(15,23,42,0.18)',
                     }}
                   >
                     <FlagshipBorderBeam
-                      size={112}
-                      duration={8}
+                      size={128}
+                      duration={7.5}
                       borderWidth={1.5}
                       borderRadiusPx={heroBorderRadiusPx}
                       colorFrom={theme.primaryColor}
@@ -538,27 +610,29 @@ export function GadgetsFlagshipProTemplate({
                     />
 
                     <div
-                      className={`grid items-stretch ${
+                      className={`grid items-stretch gap-4 p-4 sm:p-6 ${
                         isMobile ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'
                       }`}
                     >
-                      <div className="lg:col-span-6 p-5 sm:p-7 flex flex-col justify-between gap-5">
-                        <div className="space-y-3">
-                          {/* Clean unboxed typographic series kicker */}
+                      {/* Left Bento Hero Block (7 cols): Editorial Headline + CTAs + Integrated Telemetry Strip */}
+                      <div className="lg:col-span-7 flex flex-col justify-between gap-6 py-1 sm:pr-2">
+                        <div className="space-y-3.5">
                           <FlagshipBlurFade delay={0} offset={6}>
                             <div
                               className="inline-flex items-center gap-2 text-[11px] font-mono font-semibold tracking-wider uppercase"
                               style={{ color: theme.accentTextColor }}
                             >
                               <Cpu className="w-3.5 h-3.5 shrink-0" />
-                              <span>Flagship Hardware Series</span>
+                              <span>01 &middot; Flagship Hardware Lab</span>
                             </div>
                           </FlagshipBlurFade>
 
-                          <FlagshipBlurFade delay={0.06} offset={8}>
+                          <FlagshipBlurFade delay={0.05} offset={8}>
                             <h1
-                              className={`font-extrabold tracking-tight leading-[1.1] text-balance ${
-                                isMobile ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl lg:text-[2.15rem]'
+                              className={`font-extrabold tracking-tight leading-[1.08] text-balance ${
+                                isMobile
+                                  ? 'text-2xl'
+                                  : 'text-3xl sm:text-[2.35rem] lg:text-[2.65rem]'
                               }`}
                               style={{
                                 fontFamily: theme.headingFontFamily,
@@ -570,276 +644,241 @@ export function GadgetsFlagshipProTemplate({
                           </FlagshipBlurFade>
 
                           {heroSubtitle && (
-                            <FlagshipBlurFade delay={0.12} offset={8}>
+                            <FlagshipBlurFade delay={0.1} offset={8}>
                               <p
-                                className="text-xs sm:text-sm leading-relaxed max-w-md"
+                                className="text-xs sm:text-sm leading-relaxed max-w-xl"
                                 style={{ color: theme.textMuted }}
                               >
                                 {heroSubtitle}
                               </p>
                             </FlagshipBlurFade>
                           )}
+
+                          <FlagshipBlurFade delay={0.14} offset={6}>
+                            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                              <FlagshipShimmerCta
+                                href="#flagship-hardware"
+                                label={store.branding.heroCtaLabel?.trim() || 'Inspect Hardware'}
+                                backgroundColor={theme.primaryColor}
+                                textColor={theme.onPrimaryText}
+                                shimmerColor={
+                                  theme.onPrimaryText === '#FFFFFF'
+                                    ? 'rgba(255,255,255,0.72)'
+                                    : 'rgba(15,23,42,0.35)'
+                                }
+                                radiusClass={theme.buttonRadiusClass}
+                                icon={<ArrowRight className="w-3.5 h-3.5 shrink-0" />}
+                              />
+
+                              <motion.button
+                                type="button"
+                                whileHover={prefersReduced ? undefined : { y: -1 }}
+                                whileTap={prefersReduced ? undefined : { scale: 0.975 }}
+                                transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                                onClick={() => navigateStorePage('products')}
+                                className={`inline-flex items-center justify-center min-h-[42px] px-4 py-2 border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-[inset_0_-1.5px_0_rgba(15,23,42,0.06)] hover:opacity-90 ${theme.buttonRadiusClass}`}
+                                style={{
+                                  backgroundColor: theme.subtleBg,
+                                  borderColor: theme.borderColor,
+                                  color: theme.textPrimary,
+                                }}
+                              >
+                                All Hardware ({displayItems.length})
+                              </motion.button>
+                            </div>
+                          </FlagshipBlurFade>
                         </div>
 
-                        <FlagshipBlurFade delay={0.16} offset={6}>
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <FlagshipShimmerCta
-                              href="#flagship-hardware"
-                              label={store.branding.heroCtaLabel?.trim() || 'Inspect Hardware'}
-                              backgroundColor={theme.primaryColor}
-                              textColor={theme.onPrimaryText}
-                              shimmerColor={
-                                theme.onPrimaryText === '#FFFFFF'
-                                  ? 'rgba(255,255,255,0.72)'
-                                  : 'rgba(15,23,42,0.35)'
-                              }
-                              radiusClass={theme.buttonRadiusClass}
-                              icon={<ArrowRight className="w-3.5 h-3.5 shrink-0" />}
-                            />
+                        {/* Integrated Precision Telemetry Strip (replaces old 4-box clutter) */}
+                        <FlagshipBlurFade delay={0.18} offset={6}>
+                          <div
+                            className={`grid grid-cols-3 border divide-x ${innerMediaRadiusClass}`}
+                            style={{
+                              backgroundColor: theme.isDark
+                                ? 'rgba(11, 17, 32, 0.72)'
+                                : 'rgba(248, 250, 252, 0.88)',
+                              borderColor: theme.borderColor,
+                            }}
+                          >
+                            <div className="p-3 sm:p-3.5" style={{ borderColor: theme.borderColor }}>
+                              <p
+                                className="text-[10px] font-mono uppercase tracking-wider"
+                                style={{ color: theme.textMuted }}
+                              >
+                                Lineup
+                              </p>
+                              <p
+                                className="font-mono font-bold text-base sm:text-lg mt-0.5 tabular-nums"
+                                style={{ color: theme.textPrimary }}
+                              >
+                                <FlagshipNumberTicker value={displayItems.length} /> Units
+                              </p>
+                            </div>
 
-                            <motion.button
-                              type="button"
-                              whileHover={prefersReduced ? undefined : { y: -1 }}
-                              whileTap={prefersReduced ? undefined : { scale: 0.975 }}
-                              transition={{ type: 'spring', stiffness: 420, damping: 18 }}
-                              onClick={() => navigateStorePage('products')}
-                              className={`inline-flex items-center justify-center min-h-[42px] px-4 py-2 border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-[inset_0_-1.5px_0_rgba(15,23,42,0.06)] hover:opacity-90 ${theme.buttonRadiusClass}`}
-                              style={{
-                                backgroundColor: theme.subtleBg,
-                                borderColor: theme.borderColor,
-                                color: theme.textPrimary,
-                              }}
-                            >
-                              Full Catalog ({displayItems.length})
-                            </motion.button>
+                            <div className="p-3 sm:p-3.5" style={{ borderColor: theme.borderColor }}>
+                              <p
+                                className="text-[10px] font-mono uppercase tracking-wider"
+                                style={{ color: theme.textMuted }}
+                              >
+                                Coverage
+                              </p>
+                              <p
+                                className="font-mono font-bold text-base sm:text-lg mt-0.5 tabular-nums"
+                                style={{ color: theme.textPrimary }}
+                              >
+                                <FlagshipNumberTicker value={24} /> Mo Swap
+                              </p>
+                            </div>
+
+                            <div className="p-3 sm:p-3.5" style={{ borderColor: theme.borderColor }}>
+                              <p
+                                className="text-[10px] font-mono uppercase tracking-wider"
+                                style={{ color: theme.textMuted }}
+                              >
+                                Active Bag
+                              </p>
+                              <button
+                                type="button"
+                                onClick={onOpenCart}
+                                className="font-mono font-bold text-base sm:text-lg mt-0.5 tabular-nums hover:underline cursor-pointer text-left block"
+                                style={{ color: theme.accentTextColor }}
+                              >
+                                <FlagshipNumberTicker value={effectiveCartCount} /> &rarr;
+                              </button>
+                            </div>
                           </div>
                         </FlagshipBlurFade>
                       </div>
 
-                      {/* Machined Concentric Media Frame (Cult UI MinimalCardImage / TextureCard discipline) */}
-                      <div
-                        className={`lg:col-span-6 p-2.5 sm:p-3.5 border-t lg:border-t-0 lg:border-l flex items-stretch ${
-                          isMobile ? 'aspect-[16/10]' : 'min-h-[250px] lg:min-h-[310px]'
-                        }`}
-                        style={{
-                          backgroundColor: theme.subtleBg,
-                          borderColor: theme.borderColor,
-                        }}
-                      >
+                      {/* Right Bento Showcase Column (5 cols): Machined Studio Visual + Spotlight Release Tile */}
+                      <div className="lg:col-span-5 flex flex-col gap-3">
+                        {/* Primary Hero Hardware Frame */}
                         <div
-                          className={`relative w-full h-full overflow-hidden border group ${innerMediaRadiusClass}`}
+                          className={`relative flex-1 overflow-hidden border group ${
+                            isMobile ? 'aspect-[16/10]' : 'min-h-[220px] lg:min-h-[240px]'
+                          } ${innerMediaRadiusClass}`}
                           style={{
+                            backgroundColor: theme.subtleBg,
                             borderColor: theme.borderColor,
                             boxShadow: theme.isDark
-                              ? '0 0 0 1px rgba(255,255,255,0.06) inset, 0 12px 28px -14px rgba(0,0,0,0.8)'
-                              : '0 0 0 1px rgba(255,255,255,0.9) inset, 0 10px 24px -14px rgba(15,23,42,0.22)',
+                              ? '0 0 0 1px rgba(255,255,255,0.06) inset, 0 14px 28px -14px rgba(0,0,0,0.85)'
+                              : '0 0 0 1px rgba(255,255,255,0.92) inset, 0 14px 26px -16px rgba(15,23,42,0.22)',
                           }}
                         >
                           <img
                             src={heroImg || fallbackImg}
                             alt={heroTitle}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.035]"
+                            className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
                           />
                           <div
                             aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/40 via-transparent to-transparent"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/10 to-transparent"
                           />
-                          <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-[11px] font-mono text-white/90">
-                            <span className="truncate">{displayStoreName}</span>
-                            <span className="shrink-0 opacity-85">CNC · QC Verified</span>
+                          <div className="pointer-events-none absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between gap-2 text-[11px] font-mono text-white/95">
+                            <span className="truncate font-semibold">{displayStoreName}</span>
+                            <span className="shrink-0 opacity-85">Anodized · QC</span>
                           </div>
                         </div>
+
+                        {/* Live Bento Unit Quick-Jump (driven directly by #1 product in catalog) */}
+                        {leadProduct && (
+                          <FlagshipMagicCard
+                            spotlightColor={spotlightColor}
+                            spotlightOpacity={theme.isDark ? 0.2 : 0.12}
+                            isDark={theme.isDark}
+                            className={`border p-3 transition-colors ${innerMediaRadiusClass}`}
+                            style={{
+                              backgroundColor: theme.isDark
+                                ? 'rgba(11, 17, 32, 0.85)'
+                                : theme.cardBg,
+                              borderColor: theme.borderColor,
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelectProduct?.(
+                                    leadProduct.product,
+                                    selectedVariants[leadProduct.product.id] ??
+                                      leadProduct.product.variants[0]?.label
+                                  )
+                                }
+                                className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                              >
+                                <img
+                                  src={leadProduct.product.imageUrl || fallbackImg}
+                                  alt={leadProduct.product.name}
+                                  referrerPolicy="no-referrer"
+                                  className={`w-12 h-12 object-cover border shrink-0 transition-transform duration-300 group-hover:scale-105 ${theme.chipRadiusClass}`}
+                                  style={{ borderColor: theme.borderColor }}
+                                />
+                                <div className="min-w-0">
+                                  <p
+                                    className="text-[10px] font-mono uppercase tracking-wide truncate"
+                                    style={{ color: theme.accentTextColor }}
+                                  >
+                                    Featured Unit &middot; {leadProduct.product.sku}
+                                  </p>
+                                  <p
+                                    className="text-xs font-bold truncate group-hover:underline"
+                                    style={{ color: theme.textPrimary }}
+                                  >
+                                    {leadProduct.product.name}
+                                  </p>
+                                  <p
+                                    className="text-xs font-mono font-semibold tabular-nums"
+                                    style={{ color: theme.textMuted }}
+                                  >
+                                    {formatCurrency(leadProduct.product.finalPrice, currency)}
+                                  </p>
+                                </div>
+                              </button>
+
+                              <motion.button
+                                type="button"
+                                whileTap={prefersReduced ? undefined : { scale: 0.94 }}
+                                onClick={() => handleAddDevice(leadProduct)}
+                                aria-label={`Quick add ${leadProduct.product.name}`}
+                                className={`shrink-0 h-9 px-3 inline-flex items-center gap-1 text-xs font-semibold cursor-pointer shadow-[inset_0_-1.5px_0_rgba(0,0,0,0.2)] ${theme.buttonRadiusClass}`}
+                                style={{
+                                  backgroundColor: theme.primaryColor,
+                                  color: theme.onPrimaryText,
+                                }}
+                              >
+                                {recentlyAddedId === leadProduct.product.id ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Added</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Add</span>
+                                  </>
+                                )}
+                              </motion.button>
+                            </div>
+                          </FlagshipMagicCard>
+                        )}
                       </div>
                     </div>
-                  </section>
 
-                  {/* 4-Column Hardware Telemetry Strip (MagicCard + NumberTicker) */}
-                  <section
-                    id="flagship-specs"
-                    className={`grid gap-2.5 sm:gap-3.5 ${
-                      isMobile ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'
-                    }`}
-                  >
-                    <FlagshipMagicCard
-                      spotlightColor={spotlightColor}
-                      spotlightOpacity={theme.isDark ? 0.2 : 0.11}
-                      isDark={theme.isDark}
-                      className={`border p-3.5 transition-colors ${cardRadiusClass}`}
-                      style={{
-                        backgroundColor: theme.cardBg,
-                        borderColor: theme.borderColor,
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <h2
-                          className="text-[12px] sm:text-[13px] font-medium leading-snug"
-                          style={{ color: theme.textMuted }}
-                        >
-                          Hardware Units
-                        </h2>
-                        <span
-                          className={`w-6 h-6 border flex items-center justify-center shrink-0 ${innerPillRadiusClass}`}
-                          style={{
-                            backgroundColor: theme.subtleBg,
-                            borderColor: theme.borderColor,
-                            color: theme.accentTextColor,
-                          }}
-                        >
-                          <LayoutGrid className="w-3.5 h-3.5" />
-                        </span>
-                      </div>
-                      <div className="mt-2.5">
-                        <div
-                          className="font-mono font-bold text-xl sm:text-2xl tracking-tight"
-                          style={{ color: theme.textPrimary }}
-                        >
-                          <FlagshipNumberTicker value={displayItems.length} />
-                        </div>
-                        <p
-                          className="text-[11px] leading-tight mt-1"
-                          style={{ color: theme.textMuted }}
-                        >
-                          {Math.max(1, categories.length - 1)} system lines active
-                        </p>
-                      </div>
-                    </FlagshipMagicCard>
-
-                    <FlagshipMagicCard
-                      spotlightColor={spotlightColor}
-                      spotlightOpacity={theme.isDark ? 0.2 : 0.11}
-                      isDark={theme.isDark}
-                      className={`border p-3.5 transition-colors ${cardRadiusClass}`}
-                      style={{
-                        backgroundColor: theme.cardBg,
-                        borderColor: theme.borderColor,
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <h2
-                          className="text-[12px] sm:text-[13px] font-medium leading-snug"
-                          style={{ color: theme.textMuted }}
-                        >
-                          Local Warranty
-                        </h2>
-                        <span
-                          className={`w-6 h-6 border flex items-center justify-center shrink-0 ${innerPillRadiusClass}`}
-                          style={{
-                            backgroundColor: theme.subtleBg,
-                            borderColor: theme.borderColor,
-                            color: theme.accentTextColor,
-                          }}
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                        </span>
-                      </div>
-                      <div className="mt-2.5">
-                        <div
-                          className="font-mono font-bold text-xl sm:text-2xl tracking-tight tabular-nums"
-                          style={{ color: theme.textPrimary }}
-                        >
-                          <FlagshipNumberTicker value={24} /> Mo
-                        </div>
-                        <p
-                          className="text-[11px] leading-tight mt-1"
-                          style={{ color: theme.textMuted }}
-                        >
-                          Direct swap unit coverage
-                        </p>
-                      </div>
-                    </FlagshipMagicCard>
-
-                    <FlagshipMagicCard
-                      spotlightColor={spotlightColor}
-                      spotlightOpacity={theme.isDark ? 0.2 : 0.11}
-                      isDark={theme.isDark}
-                      className={`border p-3.5 transition-colors ${cardRadiusClass}`}
-                      style={{
-                        backgroundColor: theme.cardBg,
-                        borderColor: theme.borderColor,
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <h2
-                          className="text-[12px] sm:text-[13px] font-medium leading-snug"
-                          style={{ color: theme.textMuted }}
-                        >
-                          Dispatch SLA
-                        </h2>
-                        <span
-                          className={`w-6 h-6 border flex items-center justify-center shrink-0 ${innerPillRadiusClass}`}
-                          style={{
-                            backgroundColor: theme.subtleBg,
-                            borderColor: theme.borderColor,
-                            color: theme.accentTextColor,
-                          }}
-                        >
-                          <Zap className="w-3.5 h-3.5" />
-                        </span>
-                      </div>
-                      <div className="mt-2.5">
-                        <div
-                          className="font-mono font-bold text-xl sm:text-2xl tracking-tight tabular-nums"
-                          style={{ color: theme.textPrimary }}
-                        >
-                          Same-Day
-                        </div>
-                        <p
-                          className="text-[11px] leading-tight mt-1"
-                          style={{ color: theme.textMuted }}
-                        >
-                          Foam-sealed insured courier
-                        </p>
-                      </div>
-                    </FlagshipMagicCard>
-
-                    <FlagshipMagicCard
-                      spotlightColor={spotlightColor}
-                      spotlightOpacity={theme.isDark ? 0.2 : 0.11}
-                      isDark={theme.isDark}
-                      className={`border p-3.5 transition-colors ${cardRadiusClass}`}
-                      style={{
-                        backgroundColor: theme.cardBg,
-                        borderColor: theme.borderColor,
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <h2
-                          className="text-[12px] sm:text-[13px] font-medium leading-snug"
-                          style={{ color: theme.textMuted }}
-                        >
-                          Hardware Bag
-                        </h2>
-                        <span
-                          className={`w-6 h-6 border flex items-center justify-center shrink-0 ${innerPillRadiusClass}`}
-                          style={{
-                            backgroundColor: theme.subtleBg,
-                            borderColor: theme.borderColor,
-                            color: theme.accentTextColor,
-                          }}
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                        </span>
-                      </div>
-                      <div className="mt-2.5">
-                        <div
-                          className="font-mono font-bold text-xl sm:text-2xl tracking-tight"
-                          style={{ color: theme.textPrimary }}
-                        >
-                          <FlagshipNumberTicker value={effectiveCartCount} />
-                        </div>
-                        <p className="text-[11px] leading-tight mt-1">
-                          <button
-                            type="button"
-                            onClick={onOpenCart}
-                            className="font-semibold hover:underline cursor-pointer"
-                            style={{ color: theme.accentTextColor }}
-                          >
-                            Open checkout &rarr;
-                          </button>
-                        </p>
-                      </div>
-                    </FlagshipMagicCard>
+                    {/* Magic UI Infinite Spec Marquee Anchoring the Bento Hero */}
+                    <FlagshipSpecMarquee
+                      items={[
+                        'CNC 6063 Anodized Alloy',
+                        'USB-C PD 3.1 Architecture',
+                        'Zero-Rattle Gasket Mount',
+                        '24-Month Local Swap',
+                        'Foam-Sealed Same-Day Dispatch',
+                      ]}
+                      textColor={theme.textMuted}
+                      accentColor={theme.accentTextColor}
+                      borderColor={theme.borderColor}
+                      backgroundColor={theme.subtleBg}
+                    />
                   </section>
                 </>
               )}
@@ -853,8 +892,8 @@ export function GadgetsFlagshipProTemplate({
                 />
               )}
 
-              {/* Search & Direction-Aware Category Tabs */}
-              <section id="flagship-hardware" className="space-y-3">
+              {/* ── Asymmetric Bento Catalog Showcase ── */}
+              <section id="flagship-hardware" className="space-y-3.5">
                 {displayItems.length > 0 && (
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                     {/* Search Bar */}
@@ -892,7 +931,7 @@ export function GadgetsFlagshipProTemplate({
                       )}
                     </div>
 
-                    {/* Cult UI Direction-Aware Segmented Tabs with Shared layoutId Bubble */}
+                    {/* Cult UI Direction-Aware Segmented Tabs */}
                     <div
                       className={`inline-flex items-center self-start p-1 border overflow-x-auto max-w-full ${theme.buttonRadiusClass}`}
                       style={{
@@ -944,183 +983,202 @@ export function GadgetsFlagshipProTemplate({
                   </div>
                 )}
 
-                {/* Catalog Panel */}
-                <div
-                  className={`border shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden ${cardRadiusClass}`}
-                  style={{
-                    backgroundColor: theme.cardBg,
-                    borderColor: theme.borderColor,
-                  }}
-                >
-                  <div
-                    className="px-3.5 sm:px-4 py-2.5 border-b flex items-center justify-between text-[11px] font-semibold"
-                    style={{
-                      backgroundColor: theme.subtleBg,
-                      borderColor: theme.borderColor,
-                      color: theme.textMuted,
-                    }}
-                  >
-                    <span>
-                      {currentPage === 'products'
-                        ? 'Full Hardware Catalog'
-                        : 'Featured Hardware'}
-                    </span>
-                    <span className="font-mono tabular-nums" style={{ color: theme.textMuted }}>
-                      {displayedItems.length}{' '}
-                      {displayedItems.length === 1 ? 'unit' : 'units'}
-                      {visibleItems.length !== displayedItems.length
-                        ? ` of ${visibleItems.length}`
-                        : ''}
+                {/* Section Status Header */}
+                <div className="flex items-center justify-between px-1 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="font-mono text-[11px] font-semibold uppercase tracking-wider"
+                      style={{ color: theme.accentTextColor }}
+                    >
+                      {currentPage === 'products' ? '02 · Full Catalog' : '02 · Hardware Index'}
                     </span>
                   </div>
+                  <span className="font-mono text-[11px] tabular-nums" style={{ color: theme.textMuted }}>
+                    {displayedItems.length} {displayedItems.length === 1 ? 'unit' : 'units'}
+                    {visibleItems.length !== displayedItems.length
+                      ? ` of ${visibleItems.length}`
+                      : ''}
+                  </span>
+                </div>
 
-                  {displayItems.length === 0 ? (
-                    <div className="py-10 px-4 text-center space-y-1.5">
-                      <p className="text-sm font-semibold" style={{ color: theme.textPrimary }}>
-                        No hardware listed yet
-                      </p>
-                      <p className="text-xs" style={{ color: theme.textMuted }}>
-                        Devices and desk accessories added to this store will appear here.
-                      </p>
+                {displayItems.length === 0 ? (
+                  <div
+                    className={`border py-12 px-4 text-center space-y-1.5 ${cardRadiusClass}`}
+                    style={{ backgroundColor: theme.cardBg, borderColor: theme.borderColor }}
+                  >
+                    <p className="text-sm font-semibold" style={{ color: theme.textPrimary }}>
+                      No hardware listed yet
+                    </p>
+                    <p className="text-xs" style={{ color: theme.textMuted }}>
+                      Devices and desk accessories added to this store will appear here.
+                    </p>
+                  </div>
+                ) : visibleItems.length === 0 ? (
+                  <div
+                    className={`border py-12 px-4 text-center space-y-2 ${cardRadiusClass}`}
+                    style={{ backgroundColor: theme.cardBg, borderColor: theme.borderColor }}
+                  >
+                    <div
+                      className="w-10 h-10 rounded-full mx-auto flex items-center justify-center border"
+                      style={{
+                        backgroundColor: theme.subtleBg,
+                        borderColor: theme.borderColor,
+                        color: theme.textMuted,
+                      }}
+                    >
+                      <Search className="w-4 h-4" />
                     </div>
-                  ) : visibleItems.length === 0 ? (
-                    <div className="py-10 px-4 text-center space-y-2">
-                      <div
-                        className="w-10 h-10 rounded-full mx-auto flex items-center justify-center border"
-                        style={{
-                          backgroundColor: theme.subtleBg,
-                          borderColor: theme.borderColor,
-                          color: theme.textMuted,
-                        }}
+                    <p className="text-sm font-semibold" style={{ color: theme.textPrimary }}>
+                      No matching hardware units
+                    </p>
+                    <p className="text-xs" style={{ color: theme.textMuted }}>
+                      Try clearing your search or switching the category filter.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCategory('All');
+                        setSearchQuery('');
+                      }}
+                      className={`mt-1 inline-flex items-center px-3 py-1.5 border text-xs font-semibold hover:opacity-85 cursor-pointer ${theme.buttonRadiusClass}`}
+                      style={{
+                        backgroundColor: theme.subtleBg,
+                        borderColor: theme.borderColor,
+                        color: theme.textPrimary,
+                      }}
+                    >
+                      Reset Filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-4 overflow-hidden">
+                    <AnimatePresence mode="popLayout" custom={tabDirection} initial={false}>
+                      <motion.div
+                        key={`${activeCategory}::${pagination.page}::${searchQuery.trim()}`}
+                        custom={tabDirection}
+                        initial={
+                          prefersReduced ? false : { opacity: 0, x: 22 * tabDirection }
+                        }
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={
+                          prefersReduced
+                            ? undefined
+                            : { opacity: 0, x: -22 * tabDirection }
+                        }
+                        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                        className={`grid gap-4 ${
+                          isMobile
+                            ? 'grid-cols-1'
+                            : currentPage === 'products'
+                            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                            : 'grid-cols-1 sm:grid-cols-2'
+                        }`}
                       >
-                        <Search className="w-4 h-4" />
-                      </div>
-                      <p className="text-sm font-semibold" style={{ color: theme.textPrimary }}>
-                        No matching hardware units
-                      </p>
-                      <p className="text-xs" style={{ color: theme.textMuted }}>
-                        Try clearing your search or switching the category filter.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveCategory('All');
-                          setSearchQuery('');
-                        }}
-                        className={`mt-1 inline-flex items-center px-3 py-1.5 border text-xs font-semibold hover:opacity-85 cursor-pointer ${theme.buttonRadiusClass}`}
-                        style={{
-                          backgroundColor: theme.subtleBg,
-                          borderColor: theme.borderColor,
-                          color: theme.textPrimary,
-                        }}
-                      >
-                        Reset Filters
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="p-3.5 sm:p-4 space-y-4 overflow-hidden">
-                      <AnimatePresence mode="popLayout" custom={tabDirection} initial={false}>
-                        <motion.div
-                          key={`${activeCategory}::${pagination.page}::${searchQuery.trim()}`}
-                          custom={tabDirection}
-                          initial={
-                            prefersReduced
-                              ? false
-                              : { opacity: 0, x: 22 * tabDirection }
-                          }
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={
-                            prefersReduced
-                              ? undefined
-                              : { opacity: 0, x: -22 * tabDirection }
-                          }
-                          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                          className={`grid gap-3.5 ${
-                            isMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                          }`}
-                        >
-                          {displayedItems.map((item, idx) => {
-                            const { product } = item;
-                            const specs = FLAGSHIP_SPECS[idx % FLAGSHIP_SPECS.length];
-                            const selectedVar =
-                              selectedVariants[product.id] ?? product.variants[0]?.label ?? '';
-                            const isJustAdded = recentlyAddedId === product.id;
+                        {displayedItems.map((item, idx) => {
+                          const { product } = item;
+                          const specs = FLAGSHIP_SPECS[idx % FLAGSHIP_SPECS.length];
+                          const selectedVar =
+                            selectedVariants[product.id] ?? product.variants[0]?.label ?? '';
+                          const isJustAdded = recentlyAddedId === product.id;
+                          const isHorizontalLead = useSpotlightLeadCard && idx === 0;
+                          const ordinal = String(idx + 1).padStart(2, '0');
 
-                            return (
-                              <motion.article
-                                key={product.id}
-                                initial={
-                                  prefersReduced
-                                    ? false
-                                    : { opacity: 0, y: 10 }
-                                }
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{
-                                  duration: 0.3,
-                                  delay: Math.min(idx * 0.04, 0.2),
-                                  ease: [0.16, 1, 0.3, 1],
+                          return (
+                            <motion.article
+                              key={product.id}
+                              initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{
+                                duration: 0.3,
+                                delay: Math.min(idx * 0.04, 0.2),
+                                ease: [0.16, 1, 0.3, 1],
+                              }}
+                              whileHover={prefersReduced ? undefined : { y: -2 }}
+                              className={isHorizontalLead ? 'sm:col-span-2' : ''}
+                            >
+                              <FlagshipMagicCard
+                                spotlightColor={spotlightColor}
+                                spotlightOpacity={theme.isDark ? 0.18 : 0.1}
+                                isDark={theme.isDark}
+                                className={`h-full border transition-colors ${cardRadiusClass}`}
+                                style={{
+                                  backgroundColor: theme.cardBg,
+                                  borderColor: theme.borderColor,
                                 }}
-                                whileHover={prefersReduced ? undefined : { y: -2 }}
                               >
-                                <FlagshipMagicCard
-                                  spotlightColor={spotlightColor}
-                                  spotlightOpacity={theme.isDark ? 0.18 : 0.1}
-                                  isDark={theme.isDark}
-                                  className={`h-full border transition-colors ${cardRadiusClass}`}
-                                  style={{
-                                    backgroundColor: theme.cardBg,
-                                    borderColor: theme.borderColor,
-                                  }}
+                                <div
+                                  className={`h-full flex flex-col ${
+                                    isHorizontalLead ? 'md:grid md:grid-cols-12' : 'justify-between'
+                                  }`}
                                 >
-                                  <div>
-                                    {/* Machined Media Frame */}
-                                    <div
-                                      className="p-2 border-b"
+                                  {/* Studio Machined Image Well */}
+                                  <div
+                                    className={`p-2.5 ${
+                                      isHorizontalLead
+                                        ? 'md:col-span-6 border-b md:border-b-0 md:border-r flex items-stretch'
+                                        : 'border-b'
+                                    }`}
+                                    style={{
+                                      backgroundColor: theme.subtleBg,
+                                      borderColor: theme.borderColor,
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onSelectProduct?.(product, selectedVar || undefined)
+                                      }
+                                      className={`relative w-full overflow-hidden border block cursor-pointer group ${
+                                        isHorizontalLead
+                                          ? 'aspect-[16/10] md:aspect-auto md:min-h-[250px]'
+                                          : 'aspect-[16/10]'
+                                      } ${innerMediaRadiusClass}`}
                                       style={{
-                                        backgroundColor: theme.subtleBg,
+                                        backgroundColor: theme.cardBg,
                                         borderColor: theme.borderColor,
+                                        boxShadow: theme.isDark
+                                          ? '0 0 0 1px rgba(255,255,255,0.05) inset'
+                                          : '0 0 0 1px rgba(255,255,255,0.92) inset',
                                       }}
                                     >
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          onSelectProduct?.(product, selectedVar || undefined)
-                                        }
-                                        className={`relative aspect-[16/10] w-full overflow-hidden border block cursor-pointer group ${innerMediaRadiusClass}`}
+                                      <img
+                                        src={product.imageUrl || fallbackImg}
+                                        alt={product.name}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.05]"
+                                      />
+                                      <span
+                                        className={`absolute bottom-2.5 left-2.5 font-mono text-[10px] font-semibold backdrop-blur-sm px-2 py-0.5 border ${innerPillRadiusClass}`}
                                         style={{
-                                          backgroundColor: theme.cardBg,
+                                          backgroundColor: theme.isDark
+                                            ? 'rgba(15, 23, 42, 0.86)'
+                                            : 'rgba(255, 255, 255, 0.92)',
                                           borderColor: theme.borderColor,
-                                          boxShadow: theme.isDark
-                                            ? '0 0 0 1px rgba(255,255,255,0.05) inset'
-                                            : '0 0 0 1px rgba(255,255,255,0.9) inset',
+                                          color: theme.textPrimary,
                                         }}
                                       >
-                                        <img
-                                          src={product.imageUrl || fallbackImg}
-                                          alt={product.name}
-                                          referrerPolicy="no-referrer"
-                                          className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.05]"
-                                        />
-                                        <span
-                                          className={`absolute bottom-2 left-2 font-mono text-[10px] font-semibold backdrop-blur-sm px-2 py-0.5 border ${innerPillRadiusClass}`}
-                                          style={{
-                                            backgroundColor: theme.isDark
-                                              ? 'rgba(15, 23, 42, 0.86)'
-                                              : 'rgba(255, 255, 255, 0.92)',
-                                            borderColor: theme.borderColor,
-                                            color: theme.textPrimary,
-                                          }}
-                                        >
-                                          {specs.chassis}
-                                        </span>
-                                      </button>
-                                    </div>
+                                        {specs.chassis}
+                                      </span>
+                                    </button>
+                                  </div>
 
-                                    <div className="p-3.5 space-y-2">
-                                      {/* Zero-Pill Unboxed Typographic Metadata Row */}
+                                  {/* Spec Sheet, Variant Switchboard & Action Dock */}
+                                  <div
+                                    className={`flex flex-col justify-between p-4 ${
+                                      isHorizontalLead ? 'md:col-span-6 md:p-5' : ''
+                                    }`}
+                                  >
+                                    <div className="space-y-2.5">
+                                      {/* Editorial Zero-Pill Index + SKU + Category */}
                                       <div className="flex items-center gap-1.5 text-[11px] min-w-0">
                                         <span
-                                          className="font-mono font-semibold truncate"
+                                          className="font-mono font-bold shrink-0"
+                                          style={{ color: theme.accentTextColor }}
+                                        >
+                                          {ordinal}.
+                                        </span>
+                                        <span
+                                          className="font-mono font-medium truncate"
                                           style={{ color: theme.textMuted }}
                                         >
                                           {product.sku}
@@ -1144,7 +1202,11 @@ export function GadgetsFlagshipProTemplate({
                                         className="text-left cursor-pointer hover:underline block w-full"
                                       >
                                         <h3
-                                          className="text-sm sm:text-base font-bold leading-snug"
+                                          className={`font-bold leading-snug ${
+                                            isHorizontalLead
+                                              ? 'text-lg sm:text-xl'
+                                              : 'text-sm sm:text-base'
+                                          }`}
                                           style={{
                                             fontFamily: theme.headingFontFamily,
                                             color: theme.textPrimary,
@@ -1155,13 +1217,15 @@ export function GadgetsFlagshipProTemplate({
                                       </button>
 
                                       <p
-                                        className="text-xs leading-relaxed line-clamp-2"
+                                        className={`text-xs leading-relaxed ${
+                                          isHorizontalLead ? 'line-clamp-3' : 'line-clamp-2'
+                                        }`}
                                         style={{ color: theme.textMuted }}
                                       >
                                         {product.description}
                                       </p>
 
-                                      {/* Status & Spec Row */}
+                                      {/* Readiness & I/O Line */}
                                       <div
                                         className="pt-2 border-t flex items-center justify-between gap-2 text-[11px]"
                                         style={{ borderColor: theme.borderColor }}
@@ -1186,134 +1250,138 @@ export function GadgetsFlagshipProTemplate({
                                         </span>
                                       </div>
                                     </div>
-                                  </div>
 
-                                  <div className="px-3.5 pb-3.5 space-y-2.5">
-                                    {product.variants.length > 0 && (
-                                      <div className="flex flex-wrap gap-1.5">
-                                        {product.variants.slice(0, 3).map((variant) => {
-                                          const active = selectedVar === variant.label;
-                                          return (
-                                            <motion.button
-                                              key={variant.id}
-                                              type="button"
-                                              whileTap={prefersReduced ? undefined : { scale: 0.95 }}
-                                              onClick={() =>
-                                                setSelectedVariants((prev) => ({
-                                                  ...prev,
-                                                  [product.id]: variant.label,
-                                                }))
-                                              }
-                                              className={`px-2.5 py-1 text-[11px] font-medium border transition-colors cursor-pointer ${theme.chipRadiusClass}`}
-                                              style={
-                                                active
-                                                  ? {
-                                                      backgroundColor: theme.primaryColor,
-                                                      borderColor: theme.primaryColor,
-                                                      color: theme.onPrimaryText,
-                                                    }
-                                                  : {
-                                                      backgroundColor: theme.subtleBg,
-                                                      borderColor: theme.borderColor,
-                                                      color: theme.textMuted,
-                                                    }
-                                              }
-                                            >
-                                              {variant.label}
-                                            </motion.button>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
+                                    <div className="pt-3.5 space-y-3">
+                                      {product.variants.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {product.variants.slice(0, 3).map((variant) => {
+                                            const active = selectedVar === variant.label;
+                                            return (
+                                              <motion.button
+                                                key={variant.id}
+                                                type="button"
+                                                whileTap={prefersReduced ? undefined : { scale: 0.95 }}
+                                                onClick={() =>
+                                                  setSelectedVariants((prev) => ({
+                                                    ...prev,
+                                                    [product.id]: variant.label,
+                                                  }))
+                                                }
+                                                className={`px-2.5 py-1 text-[11px] font-medium border transition-colors cursor-pointer shadow-[inset_0_-1px_0_rgba(15,23,42,0.08)] ${theme.chipRadiusClass}`}
+                                                style={
+                                                  active
+                                                    ? {
+                                                        backgroundColor: theme.primaryColor,
+                                                        borderColor: theme.primaryColor,
+                                                        color: theme.onPrimaryText,
+                                                      }
+                                                    : {
+                                                        backgroundColor: theme.subtleBg,
+                                                        borderColor: theme.borderColor,
+                                                        color: theme.textMuted,
+                                                      }
+                                                }
+                                              >
+                                                {variant.label}
+                                              </motion.button>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
 
-                                    <div
-                                      className="pt-2.5 border-t flex items-center justify-between gap-2"
-                                      style={{ borderColor: theme.borderColor }}
-                                    >
-                                      <div className="flex items-baseline gap-1.5 tabular-nums">
-                                        <span
-                                          className="font-mono text-sm sm:text-base font-bold"
-                                          style={{ color: theme.textPrimary }}
-                                        >
-                                          {formatCurrency(product.finalPrice, currency)}
-                                        </span>
-                                        {product.discountPercent > 0 && (
-                                          <span
-                                            className="font-mono text-[11px] line-through"
-                                            style={{ color: theme.textMuted }}
-                                          >
-                                            {formatCurrency(product.basePrice, currency)}
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <motion.button
-                                        type="button"
-                                        whileHover={prefersReduced ? undefined : { scale: 1.02 }}
-                                        whileTap={prefersReduced ? undefined : { scale: 0.95 }}
-                                        transition={{ type: 'spring', stiffness: 450, damping: 16 }}
-                                        onClick={() => handleAddDevice(item)}
-                                        className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-semibold shadow-[inset_0_-1.5px_0_rgba(0,0,0,0.22)] transition-colors cursor-pointer whitespace-nowrap ${theme.buttonRadiusClass}`}
-                                        style={{
-                                          backgroundColor: theme.primaryColor,
-                                          color: theme.onPrimaryText,
-                                        }}
+                                      <div
+                                        className="pt-2.5 border-t flex items-center justify-between gap-2"
+                                        style={{ borderColor: theme.borderColor }}
                                       >
-                                        {isJustAdded ? (
-                                          <>
-                                            <Check className="w-3.5 h-3.5 shrink-0" />
-                                            <span>Added</span>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Plus className="w-3.5 h-3.5 shrink-0" />
-                                            <span>Add Hardware</span>
-                                          </>
-                                        )}
-                                      </motion.button>
+                                        <div className="flex items-baseline gap-1.5 tabular-nums">
+                                          <span
+                                            className={`font-mono font-bold ${
+                                              isHorizontalLead
+                                                ? 'text-base sm:text-lg'
+                                                : 'text-sm sm:text-base'
+                                            }`}
+                                            style={{ color: theme.textPrimary }}
+                                          >
+                                            {formatCurrency(product.finalPrice, currency)}
+                                          </span>
+                                          {product.discountPercent > 0 && (
+                                            <span
+                                              className="font-mono text-[11px] line-through"
+                                              style={{ color: theme.textMuted }}
+                                            >
+                                              {formatCurrency(product.basePrice, currency)}
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        <motion.button
+                                          type="button"
+                                          whileHover={prefersReduced ? undefined : { scale: 1.02 }}
+                                          whileTap={prefersReduced ? undefined : { scale: 0.95 }}
+                                          transition={{ type: 'spring', stiffness: 450, damping: 16 }}
+                                          onClick={() => handleAddDevice(item)}
+                                          className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold shadow-[inset_0_-2px_0_rgba(0,0,0,0.22)] transition-colors cursor-pointer whitespace-nowrap ${theme.buttonRadiusClass}`}
+                                          style={{
+                                            backgroundColor: theme.primaryColor,
+                                            color: theme.onPrimaryText,
+                                          }}
+                                        >
+                                          {isJustAdded ? (
+                                            <>
+                                              <Check className="w-3.5 h-3.5 shrink-0" />
+                                              <span>Added</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                                              <span>Add Hardware</span>
+                                            </>
+                                          )}
+                                        </motion.button>
+                                      </div>
                                     </div>
                                   </div>
-                                </FlagshipMagicCard>
-                              </motion.article>
-                            );
-                          })}
-                        </motion.div>
-                      </AnimatePresence>
+                                </div>
+                              </FlagshipMagicCard>
+                            </motion.article>
+                          );
+                        })}
+                      </motion.div>
+                    </AnimatePresence>
 
-                      {currentPage === 'home' && displayItems.length > 0 && (
-                        <ViewAllProductsCta
-                          theme={theme}
-                          totalCount={displayItems.length}
-                          onClick={() => navigateStorePage('products')}
-                        />
-                      )}
+                    {currentPage === 'home' && displayItems.length > 0 && (
+                      <ViewAllProductsCta
+                        theme={theme}
+                        totalCount={displayItems.length}
+                        onClick={() => navigateStorePage('products')}
+                      />
+                    )}
 
-                      {currentPage === 'products' && (
-                        <StorefrontProductPagination
-                          theme={theme}
-                          page={pagination.page}
-                          totalPages={pagination.totalPages}
-                          totalItems={pagination.totalItems}
-                          startItem={pagination.startItem}
-                          endItem={pagination.endItem}
-                          canPrev={pagination.canPrev}
-                          canNext={pagination.canNext}
-                          onPrev={() => {
-                            pagination.goPrev();
-                            if (!isPreview) window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          onNext={() => {
-                            pagination.goNext();
-                            if (!isPreview) window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
+                    {currentPage === 'products' && (
+                      <StorefrontProductPagination
+                        theme={theme}
+                        page={pagination.page}
+                        totalPages={pagination.totalPages}
+                        totalItems={pagination.totalItems}
+                        startItem={pagination.startItem}
+                        endItem={pagination.endItem}
+                        canPrev={pagination.canPrev}
+                        canNext={pagination.canNext}
+                        onPrev={() => {
+                          pagination.goPrev();
+                          if (!isPreview) window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        onNext={() => {
+                          pagination.goNext();
+                          if (!isPreview) window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
               </section>
 
-              {/* Engineering Architecture & Store Bio Band (Magic UI AnimatedBeam + Customizable Bio) */}
+              {/* Interactive Engineering Architecture & Customizable Store Bio */}
               {currentPage === 'home' && (
                 <FlagshipBlurFade delay={0.08} offset={10}>
                   <section
@@ -1333,7 +1401,7 @@ export function GadgetsFlagshipProTemplate({
                           className="text-[11px] font-mono font-semibold uppercase tracking-wider"
                           style={{ color: theme.accentTextColor }}
                         >
-                          Engineering Standard
+                          03 &middot; Engineering Standard
                         </p>
                         <h2
                           className="text-base sm:text-lg font-bold tracking-tight"
@@ -1352,106 +1420,115 @@ export function GadgetsFlagshipProTemplate({
                         </p>
                       </div>
 
-                      {/* Live SVG AnimatedBeam Architecture Flow */}
-                      <div
-                        ref={beamContainerRef}
-                        className={`lg:col-span-7 relative border p-4 sm:p-5 flex items-center justify-between gap-2 sm:gap-4 ${innerMediaRadiusClass}`}
-                        style={{
-                          backgroundColor: theme.subtleBg,
-                          borderColor: theme.borderColor,
-                        }}
-                      >
+                      <div className="lg:col-span-7 space-y-2.5">
                         <div
-                          ref={nodeChassisRef}
-                          className={`relative z-10 flex-1 min-w-0 border px-2.5 py-2.5 text-center ${innerPillRadiusClass}`}
+                          ref={beamContainerRef}
+                          className={`relative border p-3.5 sm:p-4 flex items-center justify-between gap-2 sm:gap-4 ${innerMediaRadiusClass}`}
                           style={{
-                            backgroundColor: theme.cardBg,
+                            backgroundColor: theme.subtleBg,
                             borderColor: theme.borderColor,
                           }}
                         >
-                          <Zap
-                            className="w-4 h-4 mx-auto mb-1"
-                            style={{ color: theme.accentTextColor }}
+                          {ARCHITECTURE_NODES.map((node) => {
+                            const isSelected = activeArchNode === node.id;
+                            const refObj =
+                              node.id === 'chassis'
+                                ? nodeChassisRef
+                                : node.id === 'core'
+                                ? nodeCoreRef
+                                : nodeWarrantyRef;
+                            const IconComp =
+                              node.id === 'chassis'
+                                ? Zap
+                                : node.id === 'core'
+                                ? Cpu
+                                : ShieldCheck;
+                            return (
+                              <div
+                                key={node.id}
+                                ref={refObj}
+                                className="relative z-10 flex-1 min-w-0"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveArchNode(node.id)}
+                                  className={`w-full border px-2 py-2.5 text-center transition-all cursor-pointer ${innerPillRadiusClass}`}
+                                  style={
+                                    isSelected
+                                      ? {
+                                          backgroundColor: theme.primaryColor,
+                                          borderColor: theme.primaryColor,
+                                          color: theme.onPrimaryText,
+                                          boxShadow: 'inset 0 -1.5px 0 rgba(0,0,0,0.2)',
+                                        }
+                                      : {
+                                          backgroundColor: theme.cardBg,
+                                          borderColor: theme.borderColor,
+                                          color: theme.textPrimary,
+                                        }
+                                  }
+                                >
+                                  <IconComp
+                                    className="w-4 h-4 mx-auto mb-1"
+                                    style={{
+                                      color: isSelected
+                                        ? theme.onPrimaryText
+                                        : theme.accentTextColor,
+                                    }}
+                                  />
+                                  <p className="text-[11px] font-semibold truncate">
+                                    {node.id === 'core' ? `${primaryWord} Core` : node.title}
+                                  </p>
+                                  <p
+                                    className="text-[10px] font-mono truncate"
+                                    style={{
+                                      color: isSelected ? theme.onPrimaryText : theme.textMuted,
+                                      opacity: isSelected ? 0.85 : 1,
+                                    }}
+                                  >
+                                    {node.sub}
+                                  </p>
+                                </button>
+                              </div>
+                            );
+                          })}
+
+                          <FlagshipAnimatedBeam
+                            containerRef={beamContainerRef}
+                            fromRef={nodeChassisRef}
+                            toRef={nodeCoreRef}
+                            pathColor={theme.borderColor}
+                            gradientStartColor={theme.primaryColor}
+                            gradientStopColor={theme.accentTextColor}
+                            curvature={-14}
+                            duration={3.4}
                           />
-                          <p
-                            className="text-[11px] font-semibold truncate"
-                            style={{ color: theme.textPrimary }}
-                          >
-                            CNC Chassis
-                          </p>
-                          <p
-                            className="text-[10px] font-mono truncate"
-                            style={{ color: theme.textMuted }}
-                          >
-                            6063 Alloy
-                          </p>
+                          <FlagshipAnimatedBeam
+                            containerRef={beamContainerRef}
+                            fromRef={nodeCoreRef}
+                            toRef={nodeWarrantyRef}
+                            pathColor={theme.borderColor}
+                            gradientStartColor={theme.accentTextColor}
+                            gradientStopColor={theme.primaryColor}
+                            curvature={14}
+                            duration={3.4}
+                            delay={0.6}
+                          />
                         </div>
 
-                        <div
-                          ref={nodeCoreRef}
-                          className={`relative z-10 flex-1 min-w-0 border px-2.5 py-2.5 text-center shadow-xs ${innerPillRadiusClass}`}
+                        <p
+                          className={`text-[11px] font-mono px-3 py-2 border ${innerPillRadiusClass}`}
                           style={{
-                            backgroundColor: theme.primaryColor,
-                            borderColor: theme.primaryColor,
-                            color: theme.onPrimaryText,
-                          }}
-                        >
-                          <Cpu className="w-4 h-4 mx-auto mb-1" />
-                          <p className="text-[11px] font-bold truncate">
-                            {primaryWord} Core
-                          </p>
-                          <p className="text-[10px] font-mono opacity-80 truncate">
-                            QC Tested
-                          </p>
-                        </div>
-
-                        <div
-                          ref={nodeWarrantyRef}
-                          className={`relative z-10 flex-1 min-w-0 border px-2.5 py-2.5 text-center ${innerPillRadiusClass}`}
-                          style={{
-                            backgroundColor: theme.cardBg,
+                            backgroundColor: theme.subtleBg,
                             borderColor: theme.borderColor,
+                            color: theme.textMuted,
                           }}
                         >
-                          <ShieldCheck
-                            className="w-4 h-4 mx-auto mb-1"
-                            style={{ color: theme.accentTextColor }}
-                          />
-                          <p
-                            className="text-[11px] font-semibold truncate"
-                            style={{ color: theme.textPrimary }}
-                          >
-                            24M Swap
-                          </p>
-                          <p
-                            className="text-[10px] font-mono truncate"
-                            style={{ color: theme.textMuted }}
-                          >
-                            Insured
-                          </p>
-                        </div>
-
-                        <FlagshipAnimatedBeam
-                          containerRef={beamContainerRef}
-                          fromRef={nodeChassisRef}
-                          toRef={nodeCoreRef}
-                          pathColor={theme.borderColor}
-                          gradientStartColor={theme.primaryColor}
-                          gradientStopColor={theme.accentTextColor}
-                          curvature={-14}
-                          duration={3.4}
-                        />
-                        <FlagshipAnimatedBeam
-                          containerRef={beamContainerRef}
-                          fromRef={nodeCoreRef}
-                          toRef={nodeWarrantyRef}
-                          pathColor={theme.borderColor}
-                          gradientStartColor={theme.accentTextColor}
-                          gradientStopColor={theme.primaryColor}
-                          curvature={14}
-                          duration={3.4}
-                          delay={0.6}
-                        />
+                          <span className="font-semibold" style={{ color: theme.textPrimary }}>
+                            {activeNodeSpec.title}:
+                          </span>{' '}
+                          {activeNodeSpec.detail}
+                        </p>
                       </div>
                     </div>
                   </section>
@@ -1521,9 +1598,9 @@ function FlagshipFloatingDrawer({
           transition={{ type: 'spring', stiffness: 400, damping: 30 }}
           className={`${
             isPreview
-              ? 'absolute top-[calc(100%+0.5rem)] left-3 right-3 z-40'
-              : 'fixed top-[62px] left-3 right-3 z-40'
-          } mx-auto max-w-md border shadow-2xl shadow-slate-900/15 p-3 ${cardRadiusClass}`}
+              ? 'absolute top-[calc(100%+0.25rem)] left-3 right-3 z-40'
+              : 'fixed top-[72px] left-3 right-3 z-40'
+          } pointer-events-auto mx-auto max-w-md border shadow-2xl shadow-slate-900/15 p-3 ${cardRadiusClass}`}
           style={{
             backgroundColor: theme.cardBg,
             borderColor: theme.borderColor,
