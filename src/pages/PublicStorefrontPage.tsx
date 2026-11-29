@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Clock, Eye, EyeOff, Globe, Package, Paintbrush, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Clock, Eye, EyeOff, Globe, Package, Paintbrush } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { StorefrontRenderer } from '../templates/StorefrontRenderer';
 import { StorefrontViewPage } from '../templates/templateTypes';
@@ -114,7 +114,7 @@ export function PublicStorefrontPage() {
     : false;
   const isMerchantViewing = Boolean(state.currentUser);
 
-  if (isTemporarilyClosed) {
+  if (isTemporarilyClosed || store.status === 'restricted' || storeOwner?.status === 'restricted') {
     return (
       <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
         <header className="bg-white/95 backdrop-blur-sm border-b border-slate-200/80 h-16 px-4 sm:px-6 flex items-center justify-between">
@@ -151,12 +151,11 @@ export function PublicStorefrontPage() {
             <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center mx-auto">
               <Clock className="w-6 h-6" />
             </div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {store.name}
-            </p>
-            <h1 className="text-xl font-bold text-slate-900">Shop Temporarily Closed</h1>
+            <h1 className="text-xl font-bold text-slate-900">
+              {store.name} Temporarily Closed
+            </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              This shop is currently closed and not accepting orders right now. Please check back again soon.
+              This store is temporarily closed for maintenance and not accepting orders right now. Please check back again soon.
             </p>
           </div>
         </main>
@@ -217,47 +216,6 @@ export function PublicStorefrontPage() {
             Merchant Bar
           </button>
         )}
-      </div>
-    );
-  }
-
-  if (store.status === 'restricted') {
-    return (
-      <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-        <header className="bg-white/95 backdrop-blur-sm border-b border-slate-200/80 h-16 px-4 sm:px-6 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-mono text-slate-600">
-            <Globe className="w-4 h-4 text-slate-400" />
-            <span>mystore.com/{store.slug}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate({ name: state.currentUser ? 'dashboard' : 'landing' })}
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            {state.currentUser ? 'Back to Dashboard' : 'Back to mystore'}
-          </button>
-        </header>
-
-        <main className="flex-1 flex items-center justify-center p-6">
-          <div className="w-full max-w-md bg-white border border-rose-200/80 rounded-2xl p-8 space-y-3 text-center shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-            <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-600 flex items-center justify-center mx-auto">
-              <ShieldAlert className="w-6 h-6" />
-            </div>
-            <h1 className="text-xl font-bold text-slate-900">Storefront Temporarily Restricted</h1>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              {store.restrictedReason ||
-                `${store.name} is currently unavailable while under platform review.`}
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate({ name: state.currentUser ? 'dashboard' : 'landing' })}
-              className="mt-2 inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl cursor-pointer"
-            >
-              Return Home
-            </button>
-          </div>
-        </main>
       </div>
     );
   }
