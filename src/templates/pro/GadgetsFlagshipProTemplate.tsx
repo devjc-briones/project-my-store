@@ -298,8 +298,6 @@ export function GadgetsFlagshipProTemplate({
           fontFamily: theme.bodyFontFamily,
         }}
       >
-        <TemplateAnnouncementBar store={store} theme={theme} />
-
         {/* Floating Dynamic-Island Command Dock Header */}
         <header
           className={`${
@@ -307,7 +305,7 @@ export function GadgetsFlagshipProTemplate({
           } z-40 w-full px-3 sm:px-6 pt-2.5 pb-1.5 pointer-events-none`}
         >
           <div
-            className={`pointer-events-auto max-w-5xl mx-auto px-3 sm:px-4 min-h-[56px] py-1.5 flex items-center justify-between gap-2.5 border backdrop-blur-xl ${cardRadiusClass}`}
+            className={`pointer-events-auto max-w-5xl mx-auto px-3 sm:px-4 h-[56px] flex items-center justify-between gap-2.5 border backdrop-blur-xl ${cardRadiusClass}`}
             style={{
               backgroundColor: theme.isDark
                 ? 'rgba(19, 28, 49, 0.88)'
@@ -531,7 +529,9 @@ export function GadgetsFlagshipProTemplate({
         </header>
 
         {/* Spacer matching floating dock header height in live storefront */}
-        {!isPreview && <div className="h-[72px] shrink-0" aria-hidden="true" />}
+        {!isPreview && <div className="h-[74px] shrink-0" aria-hidden="true" />}
+
+        <TemplateAnnouncementBar store={store} theme={theme} />
 
         {/* Live Storefront Backdrop & Floating Drawer */}
         {!isPreview && (
