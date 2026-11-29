@@ -288,6 +288,10 @@ export function GadgetsFlagshipProTemplate({
   const useSpotlightLeadCard =
     currentPage === 'home' && !isMobile && (displayedItems.length === 1 || displayedItems.length === 3);
 
+  const hasAnnouncement = Boolean(
+    store.branding.announcementEnabled && store.branding.announcementText.trim()
+  );
+
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -298,14 +302,22 @@ export function GadgetsFlagshipProTemplate({
           fontFamily: theme.bodyFontFamily,
         }}
       >
-        {/* Floating Dynamic-Island Command Dock Header */}
-        <header
+        {/* Top Sticky/Fixed Stack: Announcement Bar ABOVE Floating Dynamic-Island Nav */}
+        <div
           className={`${
             isPreview ? 'sticky top-0' : 'fixed top-0 inset-x-0'
-          } z-40 w-full px-3 sm:px-6 pt-2.5 pb-1.5 pointer-events-none`}
+          } z-40 w-full pointer-events-none`}
         >
-          <div
-            className={`pointer-events-auto max-w-5xl mx-auto px-3 sm:px-4 h-[56px] flex items-center justify-between gap-2.5 border backdrop-blur-xl ${cardRadiusClass}`}
+          {hasAnnouncement && (
+            <div className="pointer-events-auto">
+              <TemplateAnnouncementBar store={store} theme={theme} />
+            </div>
+          )}
+
+          {/* Floating Dynamic-Island Command Dock Header */}
+          <header className="relative w-full px-3 sm:px-6 pt-2.5 pb-1.5 pointer-events-none">
+            <div
+              className={`pointer-events-auto max-w-5xl mx-auto px-3 sm:px-4 h-[56px] flex items-center justify-between gap-2.5 border backdrop-blur-xl ${cardRadiusClass}`}
             style={{
               backgroundColor: theme.isDark
                 ? 'rgba(19, 28, 49, 0.88)'
@@ -486,71 +498,9 @@ export function GadgetsFlagshipProTemplate({
             </div>
           </div>
 
-          {/* Preview-scoped floating backdrop & Motion drawer */}
-          {isPreview && (
-            <>
-              <AnimatePresence>
-                {mobileMenuOpen && (
-                  <motion.div
-                    aria-hidden="true"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.22 }}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px] pointer-events-auto"
-                  />
-                )}
-              </AnimatePresence>
-              <FlagshipFloatingDrawer
-                isPreview
-                isOpen={mobileMenuOpen}
-                theme={theme}
-                cardRadiusClass={cardRadiusClass}
-                displayStoreName={displayStoreName}
-                domainLabel={domainLabel}
-                activePage={currentPage}
-                displayItemsCount={displayItems.length}
-                effectiveCartCount={effectiveCartCount}
-                currentBuyer={currentBuyer}
-                hasSavedBuyerInfo={hasSavedBuyerInfo}
-                onNavigate={navigateStorePage}
-                onClose={() => {
-                  setMobileMenuOpen(false);
-                  burgerToggleRef.current?.focus();
-                }}
-                onOpenTrackOrder={onOpenTrackOrder}
-                onOpenCart={onOpenCart}
-                onOpenBuyerAuth={onOpenBuyerAuth}
-                onOpenBuyerAccount={onOpenBuyerAccount}
-              />
-            </>
-          )}
-        </header>
-
-        {/* Spacer matching floating dock header height in live storefront */}
-        {!isPreview && <div className="h-[74px] shrink-0" aria-hidden="true" />}
-
-        <TemplateAnnouncementBar store={store} theme={theme} />
-
-        {/* Live Storefront Backdrop & Floating Drawer */}
-        {!isPreview && (
-          <>
-            <AnimatePresence>
-              {mobileMenuOpen && (
-                <motion.div
-                  aria-hidden="true"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.22 }}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px]"
-                />
-              )}
-            </AnimatePresence>
+            {/* Floating Drawer anchored directly below floating dock */}
             <FlagshipFloatingDrawer
-              isPreview={false}
+              isPreview={isPreview}
               isOpen={mobileMenuOpen}
               theme={theme}
               cardRadiusClass={cardRadiusClass}
@@ -571,8 +521,33 @@ export function GadgetsFlagshipProTemplate({
               onOpenBuyerAuth={onOpenBuyerAuth}
               onOpenBuyerAccount={onOpenBuyerAccount}
             />
-          </>
+          </header>
+        </div>
+
+        {/* Spacer matching Announcement Bar + Floating Dock height in live storefront */}
+        {!isPreview && (
+          <div
+            className={`${hasAnnouncement ? 'h-[104px]' : 'h-[72px]'} shrink-0`}
+            aria-hidden="true"
+          />
         )}
+
+        {/* Dimmed Backdrop Overlay below the z-40 header/drawer stack */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              onClick={() => setMobileMenuOpen(false)}
+              className={`${
+                isPreview ? 'absolute' : 'fixed'
+              } inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px]`}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Main Content Container */}
         <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-4 space-y-5">
@@ -708,10 +683,11 @@ export function GadgetsFlagshipProTemplate({
                                 Lineup
                               </p>
                               <p
-                                className="font-mono font-bold text-base sm:text-lg mt-0.5 tabular-nums"
+                                className="font-mono font-bold text-sm sm:text-lg mt-0.5 tabular-nums whitespace-nowrap"
                                 style={{ color: theme.textPrimary }}
                               >
-                                <FlagshipNumberTicker value={displayItems.length} /> Units
+                                <FlagshipNumberTicker value={displayItems.length} />{' '}
+                                {displayItems.length === 1 ? 'Unit' : 'Units'}
                               </p>
                             </div>
 
@@ -720,13 +696,13 @@ export function GadgetsFlagshipProTemplate({
                                 className="text-[10px] font-mono uppercase tracking-wider"
                                 style={{ color: theme.textMuted }}
                               >
-                                Coverage
+                                Warranty
                               </p>
                               <p
-                                className="font-mono font-bold text-base sm:text-lg mt-0.5 tabular-nums"
+                                className="font-mono font-bold text-sm sm:text-lg mt-0.5 tabular-nums whitespace-nowrap"
                                 style={{ color: theme.textPrimary }}
                               >
-                                <FlagshipNumberTicker value={24} /> Mo Swap
+                                <FlagshipNumberTicker value={24} /> Mo
                               </p>
                             </div>
 
@@ -1565,7 +1541,7 @@ interface FlagshipFloatingDrawerProps {
 }
 
 function FlagshipFloatingDrawer({
-  isPreview,
+  isPreview: _isPreview,
   isOpen,
   theme,
   cardRadiusClass,
@@ -1596,11 +1572,7 @@ function FlagshipFloatingDrawer({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-          className={`${
-            isPreview
-              ? 'absolute top-[calc(100%+0.25rem)] left-3 right-3 z-40'
-              : 'fixed top-[72px] left-3 right-3 z-40'
-          } pointer-events-auto mx-auto max-w-md border shadow-2xl shadow-slate-900/15 p-3 ${cardRadiusClass}`}
+          className={`absolute top-[calc(100%+0.25rem)] left-3 right-3 z-40 pointer-events-auto mx-auto max-w-md border shadow-2xl shadow-slate-900/15 p-3 ${cardRadiusClass}`}
           style={{
             backgroundColor: theme.cardBg,
             borderColor: theme.borderColor,
