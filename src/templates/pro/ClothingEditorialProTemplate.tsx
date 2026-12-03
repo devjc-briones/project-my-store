@@ -378,16 +378,14 @@ export function ClothingEditorialProTemplate({
   }, [store.branding.announcementEnabled, store.branding.announcementText, store.branding.address]);
 
   const drawerEntries = useMemo(() => {
-    const items = [
+    const rawItems = [
       {
-        index: '01',
         label: 'Store Home',
         sub: `${displayStoreName} · Featured Capsule`,
         img: heroImg,
         onClick: () => navigateStorePage('home'),
       },
       {
-        index: '02',
         label: 'See All Products',
         sub: `Complete Archive — ${displayItems.length} ${
           displayItems.length === 1 ? 'Piece' : 'Pieces'
@@ -396,7 +394,6 @@ export function ClothingEditorialProTemplate({
         onClick: () => navigateStorePage('products'),
       },
       {
-        index: '03',
         label: 'Atelier Bag',
         sub: `${effectiveCartCount} ${effectiveCartCount === 1 ? 'Piece' : 'Pieces'} Selected`,
         img: displayItems[1]?.product.imageUrl || heroImg,
@@ -405,20 +402,18 @@ export function ClothingEditorialProTemplate({
           onOpenCart?.();
         },
       },
-      {
-        index: '04',
-        label: 'Track Order',
-        sub: 'Live Dispatch & Studio Fulfilment',
-        img: displayItems[2]?.product.imageUrl || heroImg,
-        onClick: () => {
-          setIsMenuOpen(false);
-          onOpenTrackOrder?.();
-        },
-      },
       ...(currentBuyer
         ? [
             {
-              index: '05',
+              label: 'Track Order',
+              sub: 'Live Dispatch & Studio Fulfilment',
+              img: displayItems[2]?.product.imageUrl || heroImg,
+              onClick: () => {
+                setIsMenuOpen(false);
+                onOpenTrackOrder?.();
+              },
+            },
+            {
               label: 'Information Settings',
               sub: hasSavedBuyerInfo
                 ? 'Saved Delivery Preferences'
@@ -429,7 +424,6 @@ export function ClothingEditorialProTemplate({
           ]
         : []),
       {
-        index: currentBuyer ? '06' : '05',
         label: currentBuyer ? `Account (${currentBuyer.name})` : 'Sign in / Sign up',
         sub: currentBuyer ? 'Client Profile & Order History' : 'Client Access & Saved Details',
         img: displayItems[0]?.product.imageUrl || heroImg,
@@ -443,7 +437,10 @@ export function ClothingEditorialProTemplate({
         },
       },
     ];
-    return items;
+    return rawItems.map((entry, idx) => ({
+      ...entry,
+      index: String(idx + 1).padStart(2, '0'),
+    }));
   }, [
     displayStoreName,
     heroImg,
@@ -580,13 +577,15 @@ export function ClothingEditorialProTemplate({
                         Tailoring
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={onOpenTrackOrder}
-                      className="maison-nav-underline whitespace-nowrap cursor-pointer"
-                    >
-                      Track Order
-                    </button>
+                    {currentBuyer && (
+                      <button
+                        type="button"
+                        onClick={onOpenTrackOrder}
+                        className="maison-nav-underline whitespace-nowrap cursor-pointer"
+                      >
+                        Track Order
+                      </button>
+                    )}
                   </nav>
                 )}
               </div>
@@ -1098,7 +1097,7 @@ export function ClothingEditorialProTemplate({
                 </div>
 
                 {/* Interactive Category Filter Buttons */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <div className="flex flex-wrap items-center gap-2">
                   {categories.map((cat) => {
                     const active = activeCategory === cat;
                     return (
@@ -1351,7 +1350,7 @@ export function ClothingEditorialProTemplate({
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-5 mb-8 border-b"
                   style={{ borderColor: palette.borderColor }}
                 >
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     {categories.map((cat) => {
                       const active = activeCategory === cat;
                       return (
@@ -1786,15 +1785,17 @@ export function ClothingEditorialProTemplate({
                         Atelier Bag ({effectiveCartCount})
                       </button>
                     </li>
-                    <li>
-                      <button
-                        type="button"
-                        onClick={onOpenTrackOrder}
-                        className="hover:text-white transition-colors cursor-pointer"
-                      >
-                        Track Order
-                      </button>
-                    </li>
+                    {currentBuyer && (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={onOpenTrackOrder}
+                          className="hover:text-white transition-colors cursor-pointer"
+                        >
+                          Track Order
+                        </button>
+                      </li>
+                    )}
                     <li>
                       <button
                         type="button"
