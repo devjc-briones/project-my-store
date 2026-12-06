@@ -61,7 +61,75 @@ import { AppRoute, buildRoutePath, parseRoute } from '../router/routes';
 const STORAGE_KEY = 'mystore_saas_state_v2';
 const NOTIF_STATE_STORAGE_PREFIX = 'mystore_notif_state_v1:';
 const CANCELLED_SUB_REFS_STORAGE_PREFIX = 'mystore_cancelled_sub_refs_v1:';
+const PENDING_OAUTH_STORAGE_KEY = 'mystore_pending_oauth_v1';
+const PENDING_OAUTH_TTL_MS = 15 * 60 * 1000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+interface PendingOAuthIntent {
+  role: 'seller' | 'buyer';
+  storeId?: string;
+  storeSlug?: string;
+  returnPath: string;
+  viaPopup?: boolean;
+  createdAt: number;
+}
+
+function sanitizeSameOriginPath(path?: string | null, fallback = '/'): string {
+  if (!path || typeof path !== 'string') return fallback;
+  const trimmed = path.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+function loadPendingOAuthIntent(): PendingOAuthIntent | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_OAUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingOAuthIntent>;
+    if (
+      (parsed.role !== 'seller' && parsed.role !== 'buyer') ||
+      typeof parsed.createdAt !== 'number' ||
+      Date.now() - parsed.createdAt > PENDING_OAUTH_TTL_MS
+    ) {
+      window.localStorage.removeItem(PENDING_OAUTH_STORAGE_KEY);
+      return null;
+    }
+    return {
+      role: parsed.role,
+      storeId: typeof parsed.storeId === 'string' && isUuid(parsed.storeId) ? parsed.storeId : undefined,
+      storeSlug:
+        typeof parsed.storeSlug === 'string' && /^[a-z0-9-]+$/i.test(parsed.storeSlug)
+          ? parsed.storeSlug.toLowerCase()
+          : undefined,
+      returnPath: sanitizeSameOriginPath(parsed.returnPath, parsed.role === 'seller' ? '/login' : '/'),
+      viaPopup: Boolean(parsed.viaPopup),
+      createdAt: parsed.createdAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePendingOAuthIntent(intent: PendingOAuthIntent): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PENDING_OAUTH_STORAGE_KEY, JSON.stringify(intent));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearPendingOAuthIntent(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_OAUTH_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function resolveUserRole(u: any): { role: Roles; roleId: 1 | 2 | 3 } {
   const numRoleId = Number(u?.role_id);
@@ -212,6 +280,13 @@ interface StoreContextValue {
     password: string
   ) => Promise<{ success: boolean; user?: User; requiresEmailConfirmation?: boolean; error?: string; isSystemError?: boolean }>;
   signInAdminUser: (email: string, password: string) => Promise<{ success: boolean; error?: string; isSystemError?: boolean }>;
+  signInWithGoogle: (options: {
+    role: 'seller' | 'buyer';
+    storeId?: string;
+    storeSlug?: string;
+  }) => Promise<{ success: boolean; completed?: boolean; error?: string; isSystemError?: boolean }>;
+  oauthAuthError: string | null;
+  clearOAuthAuthError: () => void;
   resetUserPassword: (email: string, newPassword: string) => Promise<{ success: boolean; error?: string; isSystemError?: boolean }>;
   signOut: () => void;
   updateUserProfile: (
@@ -379,10 +454,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(
     () => isSupabaseConfigured && Boolean(getSupabaseClient())
   );
+  const [oauthAuthError, setOAuthAuthError] = useState<string | null>(null);
+  const clearOAuthAuthError = useCallback(() => setOAuthAuthError(null), []);
   const isInitialHydrationRef = useRef(true);
   const authValidationLockRef = useRef(false);
   const hydrateSessionRef = useRef<((explicitSession?: any) => Promise<void>) | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
+  const processedOAuthSessionKeyRef = useRef<string | null>(null);
+  const pushToastRef = useRef<(toast: Omit<ToastMessage, 'id'>) => void>(() => {});
+  const navigateRef = useRef<(next: AppRoute, options?: { replace?: boolean }) => void>(() => {});
   activeUserIdRef.current = state.currentUser?.id ?? state.currentBuyer?.id ?? null;
 
   // Sync route on browser Back/Forward navigation
@@ -419,6 +499,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             }
           }, 12000)
         : undefined;
+
+    if (typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(
+        window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash
+      );
+      const rawOAuthErrDesc =
+        searchParams.get('error_description') ||
+        hashParams.get('error_description') ||
+        searchParams.get('error') ||
+        hashParams.get('error');
+      if (rawOAuthErrDesc) {
+        clearPendingOAuthIntent();
+        const readableErr = rawOAuthErrDesc.replace(/\+/g, ' ').trim();
+        const friendlyErr =
+          readableErr.toLowerCase().includes('access_denied') || readableErr.toLowerCase().includes('cancelled')
+            ? 'Google sign-in was cancelled.'
+            : readableErr;
+        setOAuthAuthError(friendlyErr);
+        window.setTimeout(() => {
+          pushToastRef.current({
+            type: 'error',
+            title: 'Google Sign-In Failed',
+            description: friendlyErr,
+          });
+        }, 0);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
 
     async function hydrateFromSupabase(explicitSession?: any) {
       try {
@@ -850,9 +959,92 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? mappedBuyers.find((b) => b.id === sessionUserId) || null
             : null;
 
-          // If Supabase Auth has an active session for a seller/admin whose public.users row is missing
-          // or temporarily unreadable (e.g., RLS / replication delay), construct a resilient session profile
-          // so reloading never logs them out onto the landing page.
+          const pendingOAuth = hasSession && sessionUserId ? loadPendingOAuthIntent() : null;
+
+          // Enforce strict Seller/Admin vs Buyer role separation on Google OAuth sign-in
+          if (hasSession && sessionUserId && pendingOAuth) {
+            if (
+              pendingOAuth.role === 'buyer' &&
+              currentSessionUser &&
+              (currentSessionUser.role === Roles.Admin || currentSessionUser.role === Roles.Seller)
+            ) {
+              clearPendingOAuthIntent();
+              await client!.auth.signOut();
+              const msg =
+                'Merchant and admin accounts cannot sign in as customers. Please use the main login page instead.';
+              setOAuthAuthError(msg);
+              pushToastRef.current({
+                type: 'error',
+                title: 'Account Type Mismatch',
+                description: msg,
+              });
+              if (
+                typeof window !== 'undefined' &&
+                window.opener &&
+                window.opener !== window &&
+                pendingOAuth.viaPopup
+              ) {
+                window.opener.postMessage({ type: 'MYSTORE_OAUTH_COMPLETE', error: msg }, window.location.origin);
+                window.setTimeout(() => window.close(), 150);
+              }
+              setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
+              return;
+            }
+
+            if (pendingOAuth.role === 'seller' && currentSessionBuyer) {
+              clearPendingOAuthIntent();
+              await client!.auth.signOut();
+              const msg =
+                'Customer accounts cannot sign in on the main website. Please sign in through a store page instead.';
+              setOAuthAuthError(msg);
+              pushToastRef.current({
+                type: 'error',
+                title: 'Customer Account Restricted Here',
+                description: msg,
+              });
+              if (
+                typeof window !== 'undefined' &&
+                window.opener &&
+                window.opener !== window &&
+                pendingOAuth.viaPopup
+              ) {
+                window.opener.postMessage({ type: 'MYSTORE_OAUTH_COMPLETE', error: msg }, window.location.origin);
+                window.setTimeout(() => window.close(), 150);
+              }
+              setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
+              return;
+            }
+          }
+
+          if (hasSession && sessionUserId && currentSessionBuyer) {
+            const rawBuyerDbRow = (dbUsers || []).find((u: any) => u.id === sessionUserId);
+            if (rawBuyerDbRow?.status === 'restricted') {
+              clearPendingOAuthIntent();
+              await client!.auth.signOut();
+              const msg =
+                rawBuyerDbRow.restricted_reason || 'This customer account has been restricted.';
+              setOAuthAuthError(msg);
+              pushToastRef.current({
+                type: 'error',
+                title: 'Account Restricted',
+                description: msg,
+              });
+              if (
+                typeof window !== 'undefined' &&
+                window.opener &&
+                window.opener !== window &&
+                pendingOAuth?.viaPopup
+              ) {
+                window.opener.postMessage({ type: 'MYSTORE_OAUTH_COMPLETE', error: msg }, window.location.origin);
+                window.setTimeout(() => window.close(), 150);
+              }
+              setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
+              return;
+            }
+          }
+
+          // If Supabase Auth has an active session whose public.users row is missing
+          // or newly created via Google OAuth, construct and upsert the appropriate profile.
           let fallbackAuthUser: User | null = null;
           let fallbackAuthBuyer: BuyerAccount | null = null;
           if (hasSession && sessionUserId && !currentSessionUser && !currentSessionBuyer && activeSession?.user) {
@@ -863,27 +1055,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               account_type: authUser.user_metadata?.account_type,
               registered_store_id: authUser.user_metadata?.registered_store_id,
             });
-            const isExplicitBuyer =
+            const isExplicitBuyerFromMeta =
               authUser.user_metadata?.account_type === 'buyer' ||
               Boolean(authUser.user_metadata?.registered_store_id) ||
-              (authUser.user_metadata?.role === 'buyer' || authUser.app_metadata?.role === 'buyer');
+              authUser.user_metadata?.role === 'buyer' ||
+              authUser.app_metadata?.role === 'buyer';
+
+            if (pendingOAuth?.role === 'seller' && isExplicitBuyerFromMeta) {
+              clearPendingOAuthIntent();
+              await client!.auth.signOut();
+              const msg =
+                'Customer accounts cannot sign in on the main website. Please sign in through a store page instead.';
+              setOAuthAuthError(msg);
+              pushToastRef.current({
+                type: 'error',
+                title: 'Customer Account Restricted Here',
+                description: msg,
+              });
+              setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
+              return;
+            }
+
+            const shouldCreateBuyer =
+              pendingOAuth?.role === 'buyer' || (!pendingOAuth && isExplicitBuyerFromMeta);
             const emailStr = typeof authUser.email === 'string' ? authUser.email : '';
             const displayName =
+              (typeof authUser.user_metadata?.full_name === 'string' && authUser.user_metadata.full_name.trim()) ||
               (typeof authUser.user_metadata?.name === 'string' && authUser.user_metadata.name.trim()) ||
-              (emailStr ? emailStr.split('@')[0] : 'Merchant');
+              (emailStr ? emailStr.split('@')[0] : shouldCreateBuyer ? 'Customer' : 'Merchant');
+            const avatarUrl =
+              (typeof authUser.user_metadata?.avatar_url === 'string' && authUser.user_metadata.avatar_url.trim()) ||
+              (typeof authUser.user_metadata?.picture === 'string' && authUser.user_metadata.picture.trim()) ||
+              undefined;
             const nowIso = new Date().toISOString();
 
-            if (isExplicitBuyer) {
+            if (shouldCreateBuyer) {
               fallbackAuthBuyer = {
                 id: sessionUserId,
                 name: displayName,
                 email: emailStr,
                 role: Roles.Buyer,
                 roleId: 3,
-                storeId: authUser.user_metadata?.registered_store_id || undefined,
+                storeId: pendingOAuth?.storeId || authUser.user_metadata?.registered_store_id || undefined,
                 createdAt: authUser.created_at || nowIso,
                 updatedAt: nowIso,
               };
+              if (!usersFetchFailed) {
+                await client!
+                  .from('users')
+                  .upsert(toDbUserRow(fallbackAuthBuyer) as any, { onConflict: 'id' });
+              }
             } else {
               const resolvedFallbackRole =
                 metaRole.role === Roles.Admin ? Roles.Admin : Roles.Seller;
@@ -892,6 +1113,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 id: sessionUserId,
                 name: displayName,
                 email: emailStr,
+                avatarUrl,
                 role: resolvedFallbackRole,
                 roleId: resolvedFallbackRoleId,
                 plan: resolvedFallbackRole === Roles.Admin ? 'pro' : 'starter',
@@ -902,13 +1124,66 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               };
 
               if (!usersFetchFailed && resolvedFallbackRole === Roles.Seller) {
-                client!
+                await client!
                   .from('users')
-                  .upsert(toDbUserRow(fallbackAuthUser) as any, { onConflict: 'id' })
-                  .then();
+                  .upsert(toDbUserRow(fallbackAuthUser) as any, { onConflict: 'id' });
               }
             }
           }
+
+          if (hasSession && sessionUserId && pendingOAuth) {
+            const resolvedProfile =
+              currentSessionUser || fallbackAuthUser || currentSessionBuyer || fallbackAuthBuyer;
+            if (resolvedProfile) {
+              clearPendingOAuthIntent();
+              client!
+                .from('users')
+                .update({ last_active_at: new Date().toISOString() })
+                .eq('id', sessionUserId)
+                .then();
+
+              if (typeof window !== 'undefined') {
+                const hasOAuthHashOrCode =
+                  window.location.hash.includes('access_token') ||
+                  window.location.search.includes('code=');
+                if (hasOAuthHashOrCode) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+
+                if (window.opener && window.opener !== window && pendingOAuth.viaPopup) {
+                  window.opener.postMessage({ type: 'MYSTORE_OAUTH_COMPLETE' }, window.location.origin);
+                  window.setTimeout(() => window.close(), 150);
+                } else {
+                  const sessionToastKey = `${sessionUserId}:${pendingOAuth.createdAt}`;
+                  if (processedOAuthSessionKeyRef.current !== sessionToastKey) {
+                    processedOAuthSessionKeyRef.current = sessionToastKey;
+                    pushToastRef.current({
+                      type: 'success',
+                      title: 'Signed in with Google',
+                      description: `Welcome, ${resolvedProfile.name}.`,
+                    });
+                  }
+                  if (
+                    pendingOAuth.role === 'buyer' &&
+                    pendingOAuth.returnPath &&
+                    pendingOAuth.returnPath !== '/' &&
+                    window.location.pathname !== pendingOAuth.returnPath
+                  ) {
+                    navigateRef.current(parseRoute(pendingOAuth.returnPath), { replace: true });
+                  }
+                }
+              }
+            }
+          }
+
+          const finalMappedUsers =
+            fallbackAuthUser && !mappedUsers.some((u) => u.id === fallbackAuthUser!.id)
+              ? [fallbackAuthUser, ...mappedUsers]
+              : mappedUsers;
+          const finalMappedBuyers =
+            fallbackAuthBuyer && !mappedBuyers.some((b) => b.id === fallbackAuthBuyer!.id)
+              ? [fallbackAuthBuyer, ...mappedBuyers]
+              : mappedBuyers;
 
           setState((prev) => {
             let nextCurrentUser: User | null = null;
@@ -1005,8 +1280,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
             return {
               ...prev,
-              users: mappedUsers,
-              buyers: mappedBuyers,
+              users: finalMappedUsers,
+              buyers: finalMappedBuyers,
               stores: mappedStores,
               products: mappedProducts,
               paymentSettingsByStore,
@@ -1054,8 +1329,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         hydrateFromSupabase();
       };
 
+      const handleOAuthPopupMessage = (event: MessageEvent) => {
+        if (typeof window === 'undefined' || event.origin !== window.location.origin) return;
+        if (event.data?.type === 'MYSTORE_OAUTH_COMPLETE') {
+          lastHydrateAt = Date.now();
+          hydrateFromSupabase();
+        }
+      };
+
       if (typeof window !== 'undefined') {
         window.addEventListener('focus', handleFocusOrVisible);
+        window.addEventListener('message', handleOAuthPopupMessage);
       }
       if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', handleFocusOrVisible);
@@ -1095,6 +1379,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         authListener?.subscription?.unsubscribe();
         if (typeof window !== 'undefined') {
           window.removeEventListener('focus', handleFocusOrVisible);
+          window.removeEventListener('message', handleOAuthPopupMessage);
         }
         if (typeof document !== 'undefined') {
           document.removeEventListener('visibilitychange', handleFocusOrVisible);
@@ -1146,6 +1431,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [routeHistory, navigate]
   );
 
+  navigateRef.current = navigate;
+
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
@@ -1160,6 +1447,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [dismissToast]
   );
+  pushToastRef.current = pushToast;
 
   const notifySync = useCallback(
     (promise: Promise<{ success: boolean; error?: string }>) => {
@@ -2040,6 +2328,200 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     setState((prev) => ({ ...prev, currentBuyer: null }));
   }, []);
+
+  const signInWithGoogle = useCallback(
+    async (options: {
+      role: 'seller' | 'buyer';
+      storeId?: string;
+      storeSlug?: string;
+    }): Promise<{ success: boolean; completed?: boolean; error?: string; isSystemError?: boolean }> => {
+      setOAuthAuthError(null);
+      const configStatus = getSupabaseConfigStatus();
+      if (!configStatus.configured) {
+        return { success: false, error: configStatus.reason, isSystemError: true };
+      }
+
+      const client = getSupabaseClient();
+      if (!client) {
+        return {
+          success: false,
+          error: 'Unable to initialize database connection.',
+          isSystemError: true,
+        };
+      }
+
+      const safeSlug =
+        typeof options.storeSlug === 'string' && /^[a-z0-9-]+$/i.test(options.storeSlug.trim())
+          ? options.storeSlug.trim().toLowerCase()
+          : undefined;
+
+      let returnPath = '/login';
+      if (options.role === 'buyer') {
+        if (safeSlug) {
+          returnPath = `/${safeSlug}`;
+        } else if (typeof window !== 'undefined') {
+          returnPath = sanitizeSameOriginPath(window.location.pathname, '/');
+        } else {
+          returnPath = '/';
+        }
+      }
+
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const redirectTo = `${origin}${returnPath}`;
+      const isEmbeddedIframe =
+        typeof window !== 'undefined' && window.self !== window.top;
+
+      savePendingOAuthIntent({
+        role: options.role,
+        storeId: options.storeId,
+        storeSlug: safeSlug,
+        returnPath,
+        viaPopup: isEmbeddedIframe,
+        createdAt: Date.now(),
+      });
+
+      try {
+        if (!isEmbeddedIframe) {
+          const { data, error } = await client.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+              redirectTo,
+              queryParams: {
+                prompt: 'select_account',
+              },
+            },
+          });
+
+          if (error) {
+            clearPendingOAuthIntent();
+            const formatted = formatAuthError(error.message);
+            return {
+              success: false,
+              error: formatted.message,
+              isSystemError: formatted.isSystemError,
+            };
+          }
+
+          if (data?.url && !data.url.startsWith('https://')) {
+            clearPendingOAuthIntent();
+            return { success: false, error: 'Invalid OAuth redirect URL.' };
+          }
+
+          return { success: true };
+        }
+
+        // Embedded iframe (e.g. AI Studio preview): Google forbids framing, so open a same-origin-returning popup
+        const { data, error } = await client.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo,
+            skipBrowserRedirect: true,
+            queryParams: {
+              prompt: 'select_account',
+            },
+          },
+        });
+
+        if (error || !data?.url) {
+          clearPendingOAuthIntent();
+          const formatted = formatAuthError(error?.message || 'Unable to start Google Sign-In.');
+          return {
+            success: false,
+            error: formatted.message,
+            isSystemError: formatted.isSystemError,
+          };
+        }
+
+        if (!data.url.startsWith('https://')) {
+          clearPendingOAuthIntent();
+          return { success: false, error: 'Invalid OAuth redirect URL.' };
+        }
+
+        const width = 500;
+        const height = 640;
+        const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+        const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+        const popup = window.open(
+          data.url,
+          'mystore_google_oauth',
+          `width=${width},height=${height},left=${left},top=${top},popup=yes,resizable=yes,scrollbars=yes`
+        );
+
+        if (!popup) {
+          clearPendingOAuthIntent();
+          return {
+            success: false,
+            error:
+              'Pop-up was blocked by your browser. Please allow pop-ups or open the site in a full browser tab to continue with Google.',
+          };
+        }
+
+        const popupResult = await new Promise<{ completed: boolean; error?: string }>((resolve) => {
+          let settled = false;
+          let pollTimer: number | undefined;
+          let timeoutTimer: number | undefined;
+
+          const cleanup = () => {
+            if (pollTimer !== undefined) window.clearInterval(pollTimer);
+            if (timeoutTimer !== undefined) window.clearTimeout(timeoutTimer);
+            window.removeEventListener('message', handleMsg);
+          };
+
+          const finish = (res: { completed: boolean; error?: string }) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve(res);
+          };
+
+          const handleMsg = (event: MessageEvent) => {
+            if (event.origin !== window.location.origin) return;
+            if (event.data?.type === 'MYSTORE_OAUTH_COMPLETE') {
+              const errMsg = typeof event.data?.error === 'string' ? event.data.error : undefined;
+              finish({ completed: !errMsg, error: errMsg });
+            }
+          };
+
+          window.addEventListener('message', handleMsg);
+
+          pollTimer = window.setInterval(() => {
+            if (popup.closed) {
+              finish({ completed: true });
+            }
+          }, 400);
+
+          timeoutTimer = window.setTimeout(() => {
+            finish({ completed: false });
+          }, 3 * 60 * 1000);
+        });
+
+        if (popupResult.error) {
+          clearPendingOAuthIntent();
+          setOAuthAuthError(popupResult.error);
+          return { success: false, error: popupResult.error };
+        }
+
+        if (popupResult.completed) {
+          const { data: sessionRes } = await client.auth.getSession();
+          if (sessionRes?.session) {
+            await hydrateSessionRef.current?.(sessionRes.session);
+            return { success: true, completed: true };
+          }
+        }
+
+        clearPendingOAuthIntent();
+        return { success: false };
+      } catch (err: any) {
+        clearPendingOAuthIntent();
+        return {
+          success: false,
+          error: err?.message || 'Unable to connect to Google Sign-In.',
+          isSystemError: true,
+        };
+      }
+    },
+    []
+  );
 
   const getBuyerOrders = useCallback(() => {
     if (!state.currentBuyer) return [];
@@ -3402,6 +3884,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       signInUser,
       signUpUser,
       signInAdminUser,
+      signInWithGoogle,
+      oauthAuthError,
+      clearOAuthAuthError,
       resetUserPassword,
       signOut,
       updateUserProfile,
@@ -3457,6 +3942,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       signInUser,
       signUpUser,
       signInAdminUser,
+      signInWithGoogle,
+      oauthAuthError,
+      clearOAuthAuthError,
       resetUserPassword,
       signOut,
       updateUserProfile,
