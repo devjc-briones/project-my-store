@@ -141,9 +141,9 @@ export function getContrastTextColor(hexColor: string): string {
   if (!rgb) {
     return '#FFFFFF';
   }
-  const [r, g, b] = rgb;
-  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-  return yiq >= 162 ? '#0F172A' : '#FFFFFF';
+  const darkRatio = getContrastRatio(hexColor, '#0F172A');
+  const lightRatio = getContrastRatio(hexColor, '#FFFFFF');
+  return darkRatio >= lightRatio ? '#0F172A' : '#FFFFFF';
 }
 
 export function resolveBackgroundMode(branding: StoreBranding, fallbackTemplateId?: IndustryTemplateId): BackgroundMode {

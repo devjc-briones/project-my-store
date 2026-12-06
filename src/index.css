@@ -551,6 +551,53 @@
   animation-direction: reverse;
 }
 
+.flagship-lab-grid {
+  background-size: 44px 44px;
+  background-image:
+    linear-gradient(to right, var(--lab-grid-line, rgba(255, 255, 255, 0.035)) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--lab-grid-line, rgba(255, 255, 255, 0.035)) 1px, transparent 1px);
+}
+
+@keyframes flagshipLevitate {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+.flagship-levitate {
+  animation: flagshipLevitate 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes flagshipEqBounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.flagship-eq-bar-1 {
+  transform-origin: bottom;
+  animation: flagshipEqBounce 0.9s ease-in-out infinite;
+}
+.flagship-eq-bar-2 {
+  transform-origin: bottom;
+  animation: flagshipEqBounce 0.7s ease-in-out 0.15s infinite;
+}
+.flagship-eq-bar-3 {
+  transform-origin: bottom;
+  animation: flagshipEqBounce 1.1s ease-in-out 0.3s infinite;
+}
+.flagship-eq-bar-4 {
+  transform-origin: bottom;
+  animation: flagshipEqBounce 0.8s ease-in-out 0.1s infinite;
+}
+
 /* Maison Editorial Storefront Motion Primitives */
 @keyframes maisonHeroZoom {
   0% {
@@ -675,6 +722,11 @@
   .flagship-spin-around,
   .flagship-marquee-track,
   .flagship-border-beam,
+  .flagship-levitate,
+  .flagship-eq-bar-1,
+  .flagship-eq-bar-2,
+  .flagship-eq-bar-3,
+  .flagship-eq-bar-4,
   .maison-hero-zoom,
   .maison-marquee-track,
   .maison-badge-bump,
