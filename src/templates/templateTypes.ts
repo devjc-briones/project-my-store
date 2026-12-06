@@ -19,6 +19,7 @@ export interface StorefrontTemplateProps {
   currency?: CurrencyCode;
   viewport?: 'desktop' | 'mobile';
   isPreview?: boolean;
+  readOnlyPreview?: boolean;
   cartCount?: number;
   showSearchBar?: boolean;
   activePage?: StorefrontViewPage;

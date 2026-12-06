@@ -59,6 +59,7 @@ export function ClothingEditorialProTemplate({
   currency = 'PHP',
   viewport = 'desktop',
   isPreview = false,
+  readOnlyPreview = false,
   cartCount,
   showSearchBar = false,
   activePage: controlledPage,
@@ -267,6 +268,7 @@ export function ClothingEditorialProTemplate({
   const [selectedSizeById, setSelectedSizeById] = useState<Record<string, string>>({});
   const [dispatchEmail, setDispatchEmail] = useState('');
   const [dispatchSubscribed, setDispatchSubscribed] = useState(false);
+  const [dispatchPreviewNotice, setDispatchPreviewNotice] = useState(false);
   const bumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -340,6 +342,10 @@ export function ClothingEditorialProTemplate({
       explicitVariant ??
       selectedSizeById[item.product.id] ??
       item.product.variants[0]?.label;
+    if (readOnlyPreview) {
+      onAddToCart?.(item.product, chosenVariant);
+      return;
+    }
     setBagCount((c) => c + 1);
     setCartBump(true);
     setRecentlyAddedId(item.product.id);
@@ -957,6 +963,10 @@ export function ClothingEditorialProTemplate({
                     <button
                       type="button"
                       onClick={() => {
+                        if (readOnlyPreview) {
+                          onOpenCart?.();
+                          return;
+                        }
                         const matchedItem = displayItems.find(
                           (i) => i.product.id === previewQuickViewProduct.id
                         );
@@ -965,14 +975,22 @@ export function ClothingEditorialProTemplate({
                         }
                         setPreviewQuickViewProduct(null);
                       }}
-                      className={`w-full py-3.5 px-6 text-xs uppercase tracking-[0.2em] font-semibold cursor-pointer transition-opacity hover:opacity-90 ${controlRadiusClass}`}
+                      className={`w-full py-3.5 px-6 text-xs uppercase tracking-[0.2em] font-semibold cursor-pointer transition-opacity ${
+                        readOnlyPreview ? 'opacity-65 hover:opacity-80' : 'hover:opacity-90'
+                      } ${controlRadiusClass}`}
                       style={{
                         backgroundColor: theme.primaryColor,
                         color: theme.onPrimaryText,
                       }}
                     >
-                      Add to Bag &mdash;{' '}
-                      {formatCurrency(previewQuickViewProduct.finalPrice, currency)}
+                      {readOnlyPreview ? (
+                        'Checkout Disabled · Preview Only'
+                      ) : (
+                        <>
+                          Add to Bag &mdash;{' '}
+                          {formatCurrency(previewQuickViewProduct.finalPrice, currency)}
+                        </>
+                      )}
                     </button>
                   </div>
                 </motion.div>
@@ -1722,6 +1740,10 @@ export function ClothingEditorialProTemplate({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (readOnlyPreview) {
+                      setDispatchPreviewNotice(true);
+                      return;
+                    }
                     if (!dispatchEmail.trim()) return;
                     setDispatchSubscribed(true);
                     setDispatchEmail('');
@@ -1730,13 +1752,18 @@ export function ClothingEditorialProTemplate({
                 >
                   <input
                     type="email"
-                    required
+                    required={!readOnlyPreview}
                     value={dispatchEmail}
                     onChange={(e) => {
                       setDispatchEmail(e.target.value);
                       if (dispatchSubscribed) setDispatchSubscribed(false);
+                      if (dispatchPreviewNotice) setDispatchPreviewNotice(false);
                     }}
-                    placeholder="Private capsule dispatch email"
+                    placeholder={
+                      readOnlyPreview
+                        ? 'Preview only — forms disabled'
+                        : 'Private capsule dispatch email'
+                    }
                     aria-label="Private capsule dispatch email"
                     className="w-full bg-transparent text-sm text-white placeholder:text-white/45 focus:outline-none"
                   />
@@ -1747,6 +1774,12 @@ export function ClothingEditorialProTemplate({
                     Join
                   </button>
                 </form>
+
+                {dispatchPreviewNotice && (
+                  <p className="text-xs text-amber-300">
+                    Template preview only — form submissions and checkout are disabled.
+                  </p>
+                )}
 
                 {dispatchSubscribed && (
                   <p className="text-xs text-emerald-300 flex items-center gap-1.5">

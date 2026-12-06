@@ -33,7 +33,7 @@ export function LandingFooter() {
             onClick={() => scrollTo('templates')}
             className="hover:text-slate-900 cursor-pointer"
           >
-            Templates
+            Live Preview
           </button>
           <button
             type="button"

@@ -13,7 +13,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 const NAV_LINKS = [
   { label: 'Features', targetId: 'features', icon: Sparkles },
-  { label: 'Templates', targetId: 'templates', icon: LayoutTemplate },
+  { label: 'Live Preview', targetId: 'templates', icon: LayoutTemplate },
   { label: 'How It Works', targetId: 'how-it-works', icon: Layers },
   { label: 'Pricing', targetId: 'pricing', icon: CreditCard },
 ] as const;

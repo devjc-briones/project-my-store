@@ -12,6 +12,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { StoreCustomizerPage } from './pages/StoreCustomizerPage';
 import { StoreProductsManagerPage } from './pages/StoreProductsManagerPage';
 import { PublicStorefrontPage } from './pages/PublicStorefrontPage';
+import { StaticEditorialPreviewPage } from './pages/StaticEditorialPreviewPage';
 import { UpgradePlanPage } from './pages/UpgradePlanPage';
 import { AdminPage } from './pages/AdminPage';
 import { PageLoader } from './components/common/PageLoader';
@@ -36,6 +37,10 @@ function AppRouter() {
 
   if (route.name === 'storefront') {
     return <PublicStorefrontPage />;
+  }
+
+  if (route.name === 'template-preview') {
+    return <StaticEditorialPreviewPage />;
   }
 
   if (route.name === 'admin') {

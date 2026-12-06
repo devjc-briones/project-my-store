@@ -6,6 +6,7 @@ export type AppRoute =
   | { name: 'landing' }
   | { name: 'login'; mode?: AuthMode }
   | { name: 'templates' }
+  | { name: 'template-preview'; view?: 'home' | 'products' }
   | { name: 'dashboard' }
   | { name: 'upgrade-plan' }
   | { name: 'admin' }
@@ -43,6 +44,19 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
 
   if (first === 'templates' && segments.length === 1) {
     return { name: 'templates' };
+  }
+
+  if (first === 'preview') {
+    if (
+      segments.length === 1 ||
+      (segments.length === 2 && second === 'maison-editorial')
+    ) {
+      return { name: 'template-preview', view: 'home' };
+    }
+    if (segments.length === 3 && second === 'maison-editorial' && third === 'products') {
+      return { name: 'template-preview', view: 'products' };
+    }
+    return { name: 'not-found', path: cleanPath };
   }
 
   if (first === 'upgrade-plan' && segments.length === 1) {
@@ -145,6 +159,10 @@ export function buildRoutePath(route: AppRoute): string {
       return route.mode === 'signup' ? '/login?mode=signup' : '/login';
     case 'templates':
       return '/templates';
+    case 'template-preview':
+      return route.view === 'products'
+        ? '/preview/maison-editorial/products'
+        : '/preview/maison-editorial';
     case 'dashboard':
       return '/dashboard';
     case 'upgrade-plan':

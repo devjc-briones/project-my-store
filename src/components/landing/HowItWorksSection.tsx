@@ -3,9 +3,9 @@ import { Paintbrush, Share2, LayoutTemplate } from 'lucide-react';
 const STEPS = [
   {
     index: '01.',
-    title: 'Pick from 5 tailored store templates',
+    title: 'Start with a curated storefront layout',
     description:
-      'Choose a proven layout engineered for your category—Food & Restaurant, Cafe & Drinks, Clothing, Footwear, or Gadgets. Structure is handled for you.',
+      'Launch cleanly with a structured storefront layout featuring responsive navigation, hero showcase, and organized product grids. Structure is handled for you.',
     icon: LayoutTemplate,
   },
   {
