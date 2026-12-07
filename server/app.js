@@ -2,8 +2,10 @@ import express from 'express';
 import {
   cancelPaymentSession,
   checkAdminAccess,
+  checkPasswordResetEmailOnServer,
   createPaymentSession,
   extractBearerToken,
+  finalizeGoogleOAuthRoleOnServer,
   getPaymentSessionByReference,
   getPaymentSessionStatus,
   getPublicGatewayConfig,
@@ -63,6 +65,52 @@ export function createPaymentsApiApp() {
   );
 
   app.use(express.json({ limit: '1mb' }));
+
+  app.post('/api/auth/oauth-role', async (req, res) => {
+    try {
+      const accessToken = extractBearerToken(req.headers.authorization);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const result = await finalizeGoogleOAuthRoleOnServer({
+        accessToken,
+        intendedRole: body.intendedRole,
+        storeId: typeof body.storeId === 'string' ? body.storeId : undefined,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode || 400).json({
+          ok: false,
+          code: result.code,
+          configured: result.configured,
+          error: result.error || 'Could not finalize OAuth account role.',
+        });
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        roleId: result.roleId,
+        registeredStoreId: result.registeredStoreId ?? null,
+      });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to finalize Google OAuth role.' });
+    }
+  });
+
+  app.post('/api/auth/password-reset/check', async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const result = await checkPasswordResetEmailOnServer({
+        email: typeof body.email === 'string' ? body.email : '',
+        portalScope: body.portalScope === 'buyer' ? 'buyer' : 'seller',
+      });
+      res.status(result.statusCode || (result.allowed ? 200 : 400)).json({
+        allowed: Boolean(result.allowed),
+        code: result.code,
+        configured: result.configured,
+        error: result.error,
+      });
+    } catch {
+      res.status(500).json({ allowed: false, error: 'Failed to verify account email.' });
+    }
+  });
 
   app.get('/api/payments/config', async (req, res) => {
     try {

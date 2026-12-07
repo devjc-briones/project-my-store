@@ -1446,3 +1446,242 @@ export async function listActiveIntentsForAdmin() {
     recentAlerts,
   };
 }
+
+export async function finalizeGoogleOAuthRoleOnServer({ accessToken, intendedRole, storeId }) {
+  if (!accessToken) {
+    return { ok: false, statusCode: 401, error: 'Authentication required.' };
+  }
+  if (intendedRole !== 'seller' && intendedRole !== 'buyer') {
+    return { ok: false, statusCode: 400, error: 'Invalid registration role.' };
+  }
+
+  const adminClient = getSupabaseAdminClient();
+  if (!adminClient) {
+    return {
+      ok: false,
+      statusCode: 501,
+      configured: false,
+      error: 'Server role finalization requires SUPABASE_SERVICE_ROLE_KEY or the database RPC.',
+    };
+  }
+
+  const { data: userRes, error: authErr } = await adminClient.auth.getUser(accessToken);
+  if (authErr || !userRes?.user?.id) {
+    return { ok: false, statusCode: 401, error: 'Invalid or expired session.' };
+  }
+
+  const authUser = userRes.user;
+  const userId = authUser.id;
+  const intendedRoleId = intendedRole === 'seller' ? 2 : 3;
+
+  const { data: existingRow } = await adminClient
+    .from('users')
+    .select('id, role_id, name, avatar_url, registered_store_id')
+    .eq('id', userId)
+    .maybeSingle();
+
+  const existingDbRoleId =
+    existingRow?.role_id !== undefined && existingRow?.role_id !== null
+      ? Number(existingRow.role_id)
+      : undefined;
+  const existingAccountType = String(authUser.user_metadata?.account_type || '')
+    .trim()
+    .toLowerCase();
+  const isLocked = authUser.user_metadata?.oauth_role_locked === true ||
+    authUser.user_metadata?.oauth_role_locked === 'true';
+
+  if (existingDbRoleId === 1) {
+    if (intendedRoleId === 3) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: 'role_mismatch',
+        error: 'Merchant and admin accounts cannot sign in as customers. Please use the main login page instead.',
+      };
+    }
+    return { ok: true, statusCode: 200, roleId: 1 };
+  }
+
+  if (isLocked || existingAccountType === 'seller' || existingAccountType === 'buyer') {
+    const lockedRoleId =
+      existingAccountType === 'seller' || existingDbRoleId === 2 ? 2 : 3;
+    if (lockedRoleId !== intendedRoleId) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: 'role_mismatch',
+        error:
+          lockedRoleId === 2
+            ? 'Merchant and admin accounts cannot sign in as customers. Please use the main login page instead.'
+            : 'Customer accounts cannot sign in on the main website. Please sign in through a store page instead.',
+      };
+    }
+    return { ok: true, statusCode: 200, roleId: lockedRoleId };
+  }
+
+  if (existingDbRoleId === 2 && intendedRoleId === 3) {
+    const { data: ownedStores } = await adminClient
+      .from('stores')
+      .select('id')
+      .eq('user_id', userId)
+      .limit(1);
+    if (Array.isArray(ownedStores) && ownedStores.length > 0) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: 'role_mismatch',
+        error: 'Merchant and admin accounts cannot sign in as customers. Please use the main login page instead.',
+      };
+    }
+  }
+
+  if (existingDbRoleId === 3 && intendedRoleId === 2) {
+    const { data: placedOrders } = await adminClient
+      .from('buyer_orders')
+      .select('id')
+      .eq('user_id', userId)
+      .limit(1);
+    if (existingRow?.registered_store_id || (Array.isArray(placedOrders) && placedOrders.length > 0)) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: 'role_mismatch',
+        error: 'Customer accounts cannot sign in on the main website. Please sign in through a store page instead.',
+      };
+    }
+  }
+
+  let validStoreId = null;
+  if (intendedRoleId === 3 && typeof storeId === 'string' && UUID_REGEX.test(storeId)) {
+    const { data: storeRow } = await adminClient
+      .from('stores')
+      .select('id')
+      .eq('id', storeId)
+      .maybeSingle();
+    if (storeRow?.id) validStoreId = storeRow.id;
+  }
+
+  const email = (authUser.email || '').trim().toLowerCase();
+  const displayName =
+    (typeof authUser.user_metadata?.full_name === 'string' && authUser.user_metadata.full_name.trim()) ||
+    (typeof authUser.user_metadata?.name === 'string' && authUser.user_metadata.name.trim()) ||
+    (email ? email.split('@')[0] : intendedRoleId === 2 ? 'Merchant' : 'Customer');
+  const avatarUrl =
+    (typeof authUser.user_metadata?.avatar_url === 'string' && authUser.user_metadata.avatar_url.trim()) ||
+    (typeof authUser.user_metadata?.picture === 'string' && authUser.user_metadata.picture.trim()) ||
+    null;
+  const nowIso = new Date().toISOString();
+
+  const upsertPayload = {
+    id: userId,
+    role_id: intendedRoleId,
+    name: existingRow?.name || displayName,
+    email,
+    avatar_url: existingRow?.avatar_url || avatarUrl,
+    registered_store_id:
+      intendedRoleId === 3 ? (existingRow?.registered_store_id || validStoreId) : null,
+    last_active_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  const { error: upsertErr } = await adminClient
+    .from('users')
+    .upsert(upsertPayload, { onConflict: 'id' });
+
+  if (upsertErr) {
+    return {
+      ok: false,
+      statusCode: 500,
+      error: `Unable to save account role: ${upsertErr.message}`,
+    };
+  }
+
+  await adminClient.auth.admin
+    .updateUserById(userId, {
+      user_metadata: {
+        ...(authUser.user_metadata || {}),
+        account_type: intendedRole,
+        oauth_role_locked: true,
+        registered_store_id: upsertPayload.registered_store_id,
+      },
+    })
+    .catch(() => {});
+
+  return {
+    ok: true,
+    statusCode: 200,
+    roleId: intendedRoleId,
+    registeredStoreId: upsertPayload.registered_store_id,
+  };
+}
+
+const RESET_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function checkPasswordResetEmailOnServer({ email, portalScope }) {
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const scope = portalScope === 'buyer' ? 'buyer' : 'seller';
+
+  if (!cleanEmail || !RESET_EMAIL_REGEX.test(cleanEmail)) {
+    return {
+      allowed: false,
+      statusCode: 400,
+      code: 'invalid_email',
+      error: 'Please enter a valid email address.',
+    };
+  }
+
+  const adminClient = getSupabaseAdminClient();
+  if (!adminClient) {
+    return {
+      allowed: false,
+      statusCode: 501,
+      configured: false,
+      error: 'Server reset email check unavailable.',
+    };
+  }
+
+  const { data: dbUser, error: dbErr } = await adminClient
+    .from('users')
+    .select('id, role_id, email')
+    .ilike('email', cleanEmail)
+    .maybeSingle();
+
+  if (dbErr) {
+    return {
+      allowed: false,
+      statusCode: 500,
+      error: `Database error: ${dbErr.message}`,
+    };
+  }
+
+  if (!dbUser) {
+    return {
+      allowed: false,
+      statusCode: 404,
+      code: 'not_found',
+      error: 'No account found with this email address.',
+    };
+  }
+
+  const roleId = Number(dbUser.role_id);
+  if (scope === 'buyer' && (roleId === 1 || roleId === 2)) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      code: 'role_mismatch',
+      error: 'Merchant and admin accounts must reset their password on the main login page.',
+    };
+  }
+
+  if (scope === 'seller' && roleId === 3) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      code: 'role_mismatch',
+      error: 'Customer accounts cannot reset password here. Please use a store page instead.',
+    };
+  }
+
+  return { allowed: true, statusCode: 200 };
+}
+

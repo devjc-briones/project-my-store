@@ -130,6 +130,23 @@ export function formatAuthError(rawMessage?: string): { message: string; isSyste
       isSystemError: false,
     };
   }
+  if (lower.includes('signups not allowed for otp')) {
+    return {
+      message: 'No account found with this email address.',
+      isSystemError: false,
+    };
+  }
+  if (
+    lower.includes('otp_expired') ||
+    lower.includes('token has expired') ||
+    lower.includes('invalid token') ||
+    (lower.includes('otp') && (lower.includes('expired') || lower.includes('invalid')))
+  ) {
+    return {
+      message: 'Invalid or expired OTP code. Please check your email or request again.',
+      isSystemError: false,
+    };
+  }
   if (lower.includes('auth session missing')) {
     return {
       message: 'Your session has expired. Please sign in again.',

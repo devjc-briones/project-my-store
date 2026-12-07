@@ -522,11 +522,19 @@ begin
   values (
     new.id,
     requested_role,
-    coalesce(nullif(trim(new.raw_user_meta_data ->> 'name'), ''), split_part(new.email, '@', 1)),
+    coalesce(
+      nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''),
+      nullif(trim(new.raw_user_meta_data ->> 'name'), ''),
+      split_part(new.email, '@', 1)
+    ),
     new.email,
-    new.raw_user_meta_data ->> 'avatar_url',
+    coalesce(
+      nullif(trim(new.raw_user_meta_data ->> 'avatar_url'), ''),
+      nullif(trim(new.raw_user_meta_data ->> 'picture'), '')
+    ),
     valid_store_id
-  );
+  )
+  on conflict (id) do nothing;
   return new;
 end;
 $$;
@@ -535,6 +543,212 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_auth_user();
+
+-- RPC: Save and permanently lock the registration role (2 = Seller, 3 = Buyer) on first Google OAuth sign-up
+create or replace function public.finalize_google_oauth_role(
+  intended_role_id smallint,
+  target_store_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_id uuid := auth.uid();
+  auth_row auth.users%rowtype;
+  existing_db_role smallint;
+  existing_account_type text;
+  is_role_locked boolean;
+  locked_role_id smallint;
+  valid_store_id uuid := null;
+  resolved_name text;
+  resolved_avatar text;
+begin
+  if caller_id is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'error', 'Authentication required.');
+  end if;
+
+  if intended_role_id not in (2, 3) then
+    return jsonb_build_object('ok', false, 'code', 'invalid_role', 'error', 'Only merchant (2) or customer (3) roles can be registered.');
+  end if;
+
+  select * into auth_row from auth.users where id = caller_id;
+  if auth_row.id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found', 'error', 'Auth user record not found.');
+  end if;
+
+  select role_id into existing_db_role from public.users where id = caller_id;
+  existing_account_type := lower(coalesce(auth_row.raw_user_meta_data ->> 'account_type', ''));
+  is_role_locked := coalesce(auth_row.raw_user_meta_data ->> 'oauth_role_locked', '') = 'true';
+
+  if existing_db_role = 1 then
+    if intended_role_id = 3 then
+      return jsonb_build_object(
+        'ok', false,
+        'code', 'role_mismatch',
+        'role_id', 1,
+        'error', 'Merchant and admin accounts cannot sign in as customers. Please use the main login page instead.'
+      );
+    end if;
+    return jsonb_build_object('ok', true, 'role_id', 1);
+  end if;
+
+  if is_role_locked or existing_account_type in ('seller', 'buyer') then
+    locked_role_id := case
+      when existing_account_type = 'seller' or existing_db_role = 2 then 2
+      else 3
+    end;
+    if locked_role_id <> intended_role_id then
+      return jsonb_build_object(
+        'ok', false,
+        'code', 'role_mismatch',
+        'role_id', locked_role_id,
+        'error', case
+          when locked_role_id = 2 then 'Merchant and admin accounts cannot sign in as customers. Please use the main login page instead.'
+          else 'Customer accounts cannot sign in on the main website. Please sign in through a store page instead.'
+        end
+      );
+    end if;
+    return jsonb_build_object('ok', true, 'role_id', locked_role_id);
+  end if;
+
+  if existing_db_role = 2 and intended_role_id = 3 and exists(select 1 from public.stores where user_id = caller_id) then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'role_mismatch',
+      'role_id', 2,
+      'error', 'Merchant and admin accounts cannot sign in as customers. Please use the main login page instead.'
+    );
+  end if;
+
+  if existing_db_role = 3 and intended_role_id = 2 and (
+    exists(select 1 from public.buyer_orders where user_id = caller_id)
+    or exists(select 1 from public.users where id = caller_id and registered_store_id is not null)
+  ) then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'role_mismatch',
+      'role_id', 3,
+      'error', 'Customer accounts cannot sign in on the main website. Please sign in through a store page instead.'
+    );
+  end if;
+
+  if intended_role_id = 3 and target_store_id is not null then
+    select id into valid_store_id from public.stores where id = target_store_id limit 1;
+  end if;
+
+  resolved_name := coalesce(
+    nullif(trim(auth_row.raw_user_meta_data ->> 'full_name'), ''),
+    nullif(trim(auth_row.raw_user_meta_data ->> 'name'), ''),
+    split_part(coalesce(auth_row.email, ''), '@', 1),
+    case when intended_role_id = 2 then 'Merchant' else 'Customer' end
+  );
+  resolved_avatar := coalesce(
+    nullif(trim(auth_row.raw_user_meta_data ->> 'avatar_url'), ''),
+    nullif(trim(auth_row.raw_user_meta_data ->> 'picture'), '')
+  );
+
+  perform set_config('app.bypass_user_protection', 'true', true);
+
+  insert into public.users (id, role_id, name, email, avatar_url, registered_store_id)
+  values (caller_id, intended_role_id, resolved_name, auth_row.email, resolved_avatar, valid_store_id)
+  on conflict (id) do update
+    set role_id = excluded.role_id,
+        name = coalesce(nullif(trim(public.users.name), ''), excluded.name),
+        avatar_url = coalesce(public.users.avatar_url, excluded.avatar_url),
+        registered_store_id = case
+          when excluded.role_id = 3 then coalesce(public.users.registered_store_id, excluded.registered_store_id)
+          else null
+        end,
+        updated_at = now();
+
+  update auth.users
+  set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object(
+    'account_type', case when intended_role_id = 2 then 'seller' else 'buyer' end,
+    'oauth_role_locked', true,
+    'registered_store_id', valid_store_id
+  )
+  where id = caller_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'role_id', intended_role_id,
+    'registered_store_id', valid_store_id
+  );
+end;
+$$;
+
+revoke all on function public.finalize_google_oauth_role(smallint, uuid) from public;
+grant execute on function public.finalize_google_oauth_role(smallint, uuid) to authenticated;
+
+-- RPC: Verify email exists and matches portal role before issuing password reset OTP (no data leaked)
+create or replace function public.can_request_password_reset(
+  target_email text,
+  portal_scope text default 'seller'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  normalized_email text := lower(trim(coalesce(target_email, '')));
+  normalized_scope text := lower(trim(coalesce(portal_scope, 'seller')));
+  matched_auth_id uuid;
+  matched_role_id smallint;
+begin
+  if normalized_email = '' or normalized_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    return jsonb_build_object(
+      'allowed', false,
+      'code', 'invalid_email',
+      'error', 'Please enter a valid email address.'
+    );
+  end if;
+
+  select id into matched_auth_id
+  from auth.users
+  where lower(email) = normalized_email
+  limit 1;
+
+  select role_id into matched_role_id
+  from public.users
+  where lower(email) = normalized_email
+  limit 1;
+
+  if matched_auth_id is null and matched_role_id is null then
+    return jsonb_build_object(
+      'allowed', false,
+      'code', 'not_found',
+      'error', 'No account found with this email address.'
+    );
+  end if;
+
+  if normalized_scope = 'buyer' then
+    if matched_role_id in (1, 2) then
+      return jsonb_build_object(
+        'allowed', false,
+        'code', 'role_mismatch',
+        'error', 'Merchant and admin accounts must reset their password on the main login page.'
+      );
+    end if;
+    return jsonb_build_object('allowed', true);
+  end if;
+
+  if matched_role_id = 3 then
+    return jsonb_build_object(
+      'allowed', false,
+      'code', 'role_mismatch',
+      'error', 'Customer accounts cannot reset password here. Please use a store page instead.'
+    );
+  end if;
+
+  return jsonb_build_object('allowed', true);
+end;
+$$;
+
+revoke all on function public.can_request_password_reset(text, text) from public;
+grant execute on function public.can_request_password_reset(text, text) to anon, authenticated;
 
 -- Trigger 1B: Prevent non-admin users from self-updating privileged billing/moderation fields
 create or replace function public.protect_user_privileged_columns()

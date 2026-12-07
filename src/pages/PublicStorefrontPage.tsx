@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, Eye, EyeOff, Globe, Package, Paintbrush } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { StorefrontRenderer } from '../templates/StorefrontRenderer';
@@ -24,6 +24,7 @@ export function PublicStorefrontPage() {
     getStoreOrders,
     getPaymentSettings,
     placeCustomerOrder,
+    passwordRecoveryEmail,
     pushToast,
   } = useStore();
 
@@ -48,6 +49,13 @@ export function PublicStorefrontPage() {
     product: Product;
     variant?: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (passwordRecoveryEmail) {
+      setAuthModalMode('signin');
+      setBuyerAuthOpen(true);
+    }
+  }, [passwordRecoveryEmail]);
 
   const products = useMemo(
     () => (store ? getStoreProducts(store.id) : []),

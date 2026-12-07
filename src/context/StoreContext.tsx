@@ -288,6 +288,21 @@ interface StoreContextValue {
   oauthAuthError: string | null;
   clearOAuthAuthError: () => void;
   resetUserPassword: (email: string, newPassword: string) => Promise<{ success: boolean; error?: string; isSystemError?: boolean }>;
+  requestPasswordResetOtp: (
+    email: string,
+    scope: 'seller' | 'buyer',
+    redirectToPath?: string
+  ) => Promise<{ success: boolean; error?: string; isSystemError?: boolean }>;
+  verifyPasswordResetOtp: (
+    email: string,
+    otp: string,
+    scope: 'seller' | 'buyer'
+  ) => Promise<{ success: boolean; error?: string; isSystemError?: boolean }>;
+  completePasswordReset: (
+    newPassword: string
+  ) => Promise<{ success: boolean; error?: string; isSystemError?: boolean }>;
+  cancelPasswordResetFlow: () => void;
+  passwordRecoveryEmail: string | null;
   signOut: () => void;
   updateUserProfile: (
     updates: Partial<Pick<User, 'name' | 'email' | 'plan' | 'planPeriodEndsAt' | 'cancelAtPeriodEnd'>>
@@ -456,8 +471,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
   const [oauthAuthError, setOAuthAuthError] = useState<string | null>(null);
   const clearOAuthAuthError = useCallback(() => setOAuthAuthError(null), []);
+  const [passwordRecoveryEmail, setPasswordRecoveryEmail] = useState<string | null>(null);
   const isInitialHydrationRef = useRef(true);
   const authValidationLockRef = useRef(false);
+  const isPasswordRecoveryActiveRef = useRef(false);
   const hydrateSessionRef = useRef<((explicitSession?: any) => Promise<void>) | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
   const processedOAuthSessionKeyRef = useRef<string | null>(null);
@@ -505,6 +522,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const hashParams = new URLSearchParams(
         window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash
       );
+      const isUrlRecovery =
+        searchParams.get('type') === 'recovery' || hashParams.get('type') === 'recovery';
+      if (isUrlRecovery) {
+        isPasswordRecoveryActiveRef.current = true;
+        authValidationLockRef.current = true;
+      }
       const rawOAuthErrDesc =
         searchParams.get('error_description') ||
         hashParams.get('error_description') ||
@@ -960,6 +983,173 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             : null;
 
           const pendingOAuth = hasSession && sessionUserId ? loadPendingOAuthIntent() : null;
+          let rawSelfDbUser: any = (dbUsers || []).find((u: any) => u.id === sessionUserId) || null;
+
+          // Finalize & lock registration role for brand-new Google OAuth users before role-boundary checks
+          if (hasSession && sessionUserId && pendingOAuth && activeSession?.user) {
+            const authUser = activeSession.user;
+            const existingMetaAccountType = String(authUser.user_metadata?.account_type || '')
+              .trim()
+              .toLowerCase();
+            const isMetaRoleLocked =
+              authUser.user_metadata?.oauth_role_locked === true ||
+              authUser.user_metadata?.oauth_role_locked === 'true';
+            const isAdminRow = currentSessionUser?.role === Roles.Admin;
+            const createdMs = authUser.created_at ? new Date(authUser.created_at).getTime() : 0;
+            const isRecentlyCreatedAuthUser =
+              Number.isFinite(createdMs) && createdMs > 0 && Date.now() - createdMs < 15 * 60 * 1000;
+            const hasOwnedStores = mappedStores.some((s) => s.ownerId === sessionUserId);
+            const hasPlacedBuyerOrders = (dbOrders || []).some((o: any) => o.user_id === sessionUserId);
+            const hasRegisteredStore = Boolean(rawSelfDbUser?.registered_store_id);
+
+            const canAttemptOAuthRoleFinalization =
+              !isAdminRow &&
+              !isMetaRoleLocked &&
+              existingMetaAccountType !== 'seller' &&
+              existingMetaAccountType !== 'buyer' &&
+              (!rawSelfDbUser ||
+                (isRecentlyCreatedAuthUser &&
+                  !hasOwnedStores &&
+                  !hasPlacedBuyerOrders &&
+                  !hasRegisteredStore));
+
+            if (canAttemptOAuthRoleFinalization) {
+              const intendedRoleId = pendingOAuth.role === 'seller' ? 2 : 3;
+              let finalizedOk = false;
+              let roleMismatchError: string | null = null;
+
+              // 1. Prefer database RPC (SECURITY DEFINER) so role_id + registered_store_id + lock save atomically
+              try {
+                const { data: rpcData, error: rpcErr } = await client!.rpc(
+                  'finalize_google_oauth_role',
+                  {
+                    intended_role_id: intendedRoleId,
+                    target_store_id:
+                      pendingOAuth.role === 'buyer' && isUuid(pendingOAuth.storeId)
+                        ? pendingOAuth.storeId
+                        : null,
+                  }
+                );
+                if (!rpcErr && rpcData) {
+                  if (rpcData.ok) {
+                    finalizedOk = true;
+                  } else if (rpcData.code === 'role_mismatch' && rpcData.error) {
+                    roleMismatchError = rpcData.error;
+                  }
+                }
+              } catch {
+                // RPC may not be migrated yet; try backend API fallback next
+              }
+
+              // 2. Fallback to backend API (/api/auth/oauth-role) if RPC isn't available yet
+              if (!finalizedOk && !roleMismatchError && activeSession.access_token) {
+                try {
+                  const apiRes = await fetch('/api/auth/oauth-role', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${activeSession.access_token}`,
+                    },
+                    body: JSON.stringify({
+                      intendedRole: pendingOAuth.role,
+                      storeId: pendingOAuth.storeId,
+                    }),
+                  });
+                  const apiJson = await apiRes.json().catch(() => null);
+                  if (apiRes.ok && apiJson?.ok) {
+                    finalizedOk = true;
+                  } else if (apiRes.status === 403 && apiJson?.code === 'role_mismatch' && apiJson?.error) {
+                    roleMismatchError = apiJson.error;
+                  }
+                } catch {
+                  // Server endpoint unavailable or unconfigured; proceed to client fallback check
+                }
+              }
+
+              if (roleMismatchError) {
+                clearPendingOAuthIntent();
+                await client!.auth.signOut();
+                setOAuthAuthError(roleMismatchError);
+                pushToastRef.current({
+                  type: 'error',
+                  title: 'Account Type Mismatch',
+                  description: roleMismatchError,
+                });
+                if (
+                  typeof window !== 'undefined' &&
+                  window.opener &&
+                  window.opener !== window &&
+                  pendingOAuth.viaPopup
+                ) {
+                  window.opener.postMessage(
+                    { type: 'MYSTORE_OAUTH_COMPLETE', error: roleMismatchError },
+                    window.location.origin
+                  );
+                  window.setTimeout(() => window.close(), 150);
+                }
+                setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
+                return;
+              }
+
+              if (finalizedOk) {
+                // Reload public.users row so currentSessionUser / currentSessionBuyer reflect finalized role_id
+                const { data: refreshedSelf } = await client!
+                  .from('users')
+                  .select('*')
+                  .eq('id', sessionUserId)
+                  .maybeSingle();
+
+                if (refreshedSelf) {
+                  rawSelfDbUser = refreshedSelf;
+                  const resolvedRefreshedRole = resolveUserRole(refreshedSelf);
+                  if (resolvedRefreshedRole.role === Roles.Buyer) {
+                    currentSessionUser = null;
+                    currentSessionBuyer = {
+                      id: refreshedSelf.id,
+                      name:
+                        typeof refreshedSelf.name === 'string' && refreshedSelf.name.trim()
+                          ? refreshedSelf.name
+                          : refreshedSelf.email || 'Customer',
+                      email: typeof refreshedSelf.email === 'string' ? refreshedSelf.email : '',
+                      role: Roles.Buyer,
+                      roleId: 3,
+                      storeId: refreshedSelf.registered_store_id || undefined,
+                      createdAt: refreshedSelf.created_at || new Date().toISOString(),
+                      updatedAt: refreshedSelf.updated_at || undefined,
+                    };
+                    if (!mappedBuyers.some((b) => b.id === refreshedSelf.id)) {
+                      mappedBuyers.unshift(currentSessionBuyer);
+                    }
+                  } else {
+                    currentSessionBuyer = null;
+                    currentSessionUser = {
+                      id: refreshedSelf.id,
+                      name:
+                        typeof refreshedSelf.name === 'string' && refreshedSelf.name.trim()
+                          ? refreshedSelf.name
+                          : refreshedSelf.email || 'Merchant',
+                      email: typeof refreshedSelf.email === 'string' ? refreshedSelf.email : '',
+                      avatarUrl: refreshedSelf.avatar_url || undefined,
+                      role: resolvedRefreshedRole.role,
+                      roleId: resolvedRefreshedRole.roleId,
+                      plan: refreshedSelf.plan === 'pro' ? 'pro' : 'starter',
+                      status: refreshedSelf.status === 'restricted' ? 'restricted' : 'active',
+                      restrictedReason: refreshedSelf.restricted_reason || undefined,
+                      lastActiveAt:
+                        refreshedSelf.last_active_at ||
+                        refreshedSelf.created_at ||
+                        new Date().toISOString(),
+                      createdAt: refreshedSelf.created_at || new Date().toISOString(),
+                      updatedAt: refreshedSelf.updated_at || undefined,
+                    };
+                    const idx = mappedUsers.findIndex((u) => u.id === refreshedSelf.id);
+                    if (idx >= 0) mappedUsers[idx] = currentSessionUser;
+                    else mappedUsers.unshift(currentSessionUser);
+                  }
+                }
+              }
+            }
+          }
 
           // Enforce strict Seller/Admin vs Buyer role separation on Google OAuth sign-in
           if (hasSession && sessionUserId && pendingOAuth) {
@@ -1017,12 +1207,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
 
           if (hasSession && sessionUserId && currentSessionBuyer) {
-            const rawBuyerDbRow = (dbUsers || []).find((u: any) => u.id === sessionUserId);
-            if (rawBuyerDbRow?.status === 'restricted') {
+            if (rawSelfDbUser?.status === 'restricted') {
               clearPendingOAuthIntent();
               await client!.auth.signOut();
               const msg =
-                rawBuyerDbRow.restricted_reason || 'This customer account has been restricted.';
+                rawSelfDbUser.restricted_reason || 'This customer account has been restricted.';
               setOAuthAuthError(msg);
               pushToastRef.current({
                 type: 'error',
@@ -1105,6 +1294,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                   .from('users')
                   .upsert(toDbUserRow(fallbackAuthBuyer) as any, { onConflict: 'id' });
               }
+              if (pendingOAuth) {
+                client!.auth
+                  .updateUser({
+                    data: {
+                      account_type: 'buyer',
+                      oauth_role_locked: true,
+                      registered_store_id: fallbackAuthBuyer.storeId || null,
+                    },
+                  })
+                  .catch(() => {});
+              }
             } else {
               const resolvedFallbackRole =
                 metaRole.role === Roles.Admin ? Roles.Admin : Roles.Seller;
@@ -1127,6 +1327,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 await client!
                   .from('users')
                   .upsert(toDbUserRow(fallbackAuthUser) as any, { onConflict: 'id' });
+                if (pendingOAuth) {
+                  client!.auth
+                    .updateUser({
+                      data: {
+                        account_type: 'seller',
+                        oauth_role_locked: true,
+                      },
+                    })
+                    .catch(() => {});
+                }
               }
             }
           }
@@ -1185,24 +1395,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? [fallbackAuthBuyer, ...mappedBuyers]
               : mappedBuyers;
 
+          if (isPasswordRecoveryActiveRef.current && hasSession && activeSession?.user?.email) {
+            setPasswordRecoveryEmail(String(activeSession.user.email).trim().toLowerCase());
+          }
+
           setState((prev) => {
             let nextCurrentUser: User | null = null;
-            if (currentSessionUser) {
-              nextCurrentUser =
-                currentSessionUser.role === Roles.Admin || currentSessionUser.role === Roles.Seller
-                  ? currentSessionUser
-                  : null;
-            } else if (hasSession && sessionUserId && prev.currentUser?.id === sessionUserId) {
-              nextCurrentUser = prev.currentUser;
-            } else if (fallbackAuthUser) {
-              nextCurrentUser = fallbackAuthUser;
-            }
+            let nextCurrentBuyer: BuyerAccount | null = null;
 
-            let nextCurrentBuyer: BuyerAccount | null = currentSessionBuyer;
-            if (!nextCurrentBuyer && hasSession && sessionUserId && prev.currentBuyer?.id === sessionUserId) {
-              nextCurrentBuyer = prev.currentBuyer;
-            } else if (!nextCurrentBuyer && fallbackAuthBuyer) {
-              nextCurrentBuyer = fallbackAuthBuyer;
+            if (!isPasswordRecoveryActiveRef.current) {
+              if (currentSessionUser) {
+                nextCurrentUser =
+                  currentSessionUser.role === Roles.Admin || currentSessionUser.role === Roles.Seller
+                    ? currentSessionUser
+                    : null;
+              } else if (hasSession && sessionUserId && prev.currentUser?.id === sessionUserId) {
+                nextCurrentUser = prev.currentUser;
+              } else if (fallbackAuthUser) {
+                nextCurrentUser = fallbackAuthUser;
+              }
+
+              nextCurrentBuyer = currentSessionBuyer;
+              if (!nextCurrentBuyer && hasSession && sessionUserId && prev.currentBuyer?.id === sessionUserId) {
+                nextCurrentBuyer = prev.currentBuyer;
+              } else if (!nextCurrentBuyer && fallbackAuthBuyer) {
+                nextCurrentBuyer = fallbackAuthBuyer;
+              }
             }
 
             const resolvedUserId =
@@ -1346,10 +1564,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          const recEmail =
+            typeof session?.user?.email === 'string' && session.user.email.trim()
+              ? session.user.email.trim().toLowerCase()
+              : null;
+          isPasswordRecoveryActiveRef.current = true;
+          authValidationLockRef.current = true;
+          if (recEmail) {
+            setPasswordRecoveryEmail(recEmail);
+          }
+          setState((prev) => ({
+            ...prev,
+            currentUser: null,
+            currentBuyer: null,
+          }));
+          if (isInitialHydrationRef.current) {
+            isInitialHydrationRef.current = false;
+          }
+          setIsAuthChecking(false);
+          setIsHydrating(false);
+          return;
+        }
         if (authValidationLockRef.current) {
           return;
         }
         if (event === 'SIGNED_OUT' || !session) {
+          isPasswordRecoveryActiveRef.current = false;
+          setPasswordRecoveryEmail(null);
           setState((prev) => ({
             ...prev,
             currentUser: null,
@@ -1902,11 +2144,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const resetUserPassword = useCallback(
-    async (email: string, newPassword: string): Promise<{ success: boolean; error?: string; isSystemError?: boolean }> => {
+  const requestPasswordResetOtp = useCallback(
+    async (
+      email: string,
+      scope: 'seller' | 'buyer',
+      redirectToPath?: string
+    ): Promise<{ success: boolean; error?: string; isSystemError?: boolean }> => {
       const cleanEmail = email.trim().toLowerCase();
-      if (!cleanEmail || !newPassword || newPassword.length < 6) {
-        return { success: false, error: 'Password must be at least 6 characters.' };
+      if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+        return { success: false, error: 'Please enter a valid email address.' };
       }
 
       const configStatus = getSupabaseConfigStatus();
@@ -1919,12 +2165,272 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: 'Database client not initialized.', isSystemError: true };
       }
 
+      let verifiedEligible = false;
+      let verificationUnavailable = false;
+
+      // 1. Verify email exists and matches portal role via SECURITY DEFINER SQL RPC
+      try {
+        const { data: rpcData, error: rpcErr } = await client.rpc('can_request_password_reset', {
+          target_email: cleanEmail,
+          portal_scope: scope,
+        });
+        if (!rpcErr && rpcData && typeof rpcData === 'object') {
+          if (!rpcData.allowed) {
+            return {
+              success: false,
+              error: rpcData.error || 'No account found with this email address.',
+              isSystemError: false,
+            };
+          }
+          verifiedEligible = true;
+        } else {
+          verificationUnavailable = true;
+        }
+      } catch {
+        verificationUnavailable = true;
+      }
+
+      // 2. Fallback to backend Admin API (/api/auth/password-reset/check) if RPC isn't deployed yet
+      if (!verifiedEligible && verificationUnavailable) {
+        try {
+          const apiRes = await fetch('/api/auth/password-reset/check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: cleanEmail, portalScope: scope }),
+          });
+          const apiJson = await apiRes.json().catch(() => null);
+          if (apiRes.ok && apiJson?.allowed) {
+            verifiedEligible = true;
+          } else if (apiRes.status === 400 || apiRes.status === 403 || apiRes.status === 404) {
+            return {
+              success: false,
+              error: apiJson?.error || 'No account found with this email address.',
+              isSystemError: false,
+            };
+          } else if (apiRes.status === 500 && apiJson?.error) {
+            return {
+              success: false,
+              error: apiJson.error,
+              isSystemError: true,
+            };
+          }
+        } catch {
+          // Server endpoint unreachable or unconfigured
+        }
+      }
+
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const targetPath =
+        scope === 'seller'
+          ? '/login'
+          : redirectToPath && redirectToPath.startsWith('/')
+            ? redirectToPath
+            : '/';
+      const redirectTo = origin ? `${origin}${targetPath}` : undefined;
+
+      try {
+        if (verifiedEligible) {
+          const { error } = await client.auth.resetPasswordForEmail(
+            cleanEmail,
+            redirectTo ? { redirectTo } : undefined
+          );
+          if (error) {
+            const formatted = formatAuthError(error.message);
+            return {
+              success: false,
+              error: formatted.message,
+              isSystemError: formatted.isSystemError,
+            };
+          }
+          return { success: true };
+        }
+
+        // 3. Safe fallback: shouldCreateUser: false ensures Supabase rejects unknown emails server-side
+        const { error } = await client.auth.signInWithOtp({
+          email: cleanEmail,
+          options: {
+            shouldCreateUser: false,
+            ...(redirectTo ? { emailRedirectTo: redirectTo } : {}),
+          },
+        });
+        if (error) {
+          const formatted = formatAuthError(error.message);
+          return {
+            success: false,
+            error: formatted.message,
+            isSystemError: formatted.isSystemError,
+          };
+        }
+        return { success: true };
+      } catch (err: any) {
+        return {
+          success: false,
+          error: `Database connection error: ${err?.message || 'Unable to send OTP request.'}`,
+          isSystemError: true,
+        };
+      }
+    },
+    []
+  );
+
+  const verifyPasswordResetOtp = useCallback(
+    async (
+      email: string,
+      otp: string,
+      scope: 'seller' | 'buyer'
+    ): Promise<{ success: boolean; error?: string; isSystemError?: boolean }> => {
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanOtp = otp.trim();
+
+      if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+        return { success: false, error: 'Please enter a valid email address.' };
+      }
+      if (!/^\d{6}$/.test(cleanOtp)) {
+        return { success: false, error: 'Please enter the 6-digit OTP sent to your email.' };
+      }
+
+      const configStatus = getSupabaseConfigStatus();
+      if (!configStatus.configured) {
+        return { success: false, error: configStatus.reason, isSystemError: true };
+      }
+
+      const client = getSupabaseClient();
+      if (!client) {
+        return { success: false, error: 'Database client not initialized.', isSystemError: true };
+      }
+
+      isPasswordRecoveryActiveRef.current = true;
+      authValidationLockRef.current = true;
+
+      try {
+        let verifyRes = await client.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanOtp,
+          type: 'recovery',
+        });
+
+        if (verifyRes.error || !verifyRes.data?.user) {
+          const fallbackRes = await client.auth.verifyOtp({
+            email: cleanEmail,
+            token: cleanOtp,
+            type: 'email',
+          });
+          if (!fallbackRes.error && fallbackRes.data?.user) {
+            verifyRes = fallbackRes;
+          }
+        }
+
+        if (verifyRes.error || !verifyRes.data?.user) {
+          isPasswordRecoveryActiveRef.current = false;
+          authValidationLockRef.current = false;
+          const formatted = formatAuthError(
+            verifyRes.error?.message || 'Invalid or expired OTP code.'
+          );
+          return {
+            success: false,
+            error: formatted.isSystemError
+              ? 'Invalid or expired OTP code. Please check your email or request again.'
+              : formatted.message,
+            isSystemError: false,
+          };
+        }
+
+        const authUser = verifyRes.data.user;
+        const { data: dbUser } = await client
+          .from('users')
+          .select('id, role_id, role')
+          .eq('id', authUser.id)
+          .maybeSingle();
+
+        const resolvedRole = dbUser
+          ? resolveUserRole(dbUser).role
+          : resolveUserRole({
+              role_id: authUser.app_metadata?.role_id ?? authUser.user_metadata?.role_id,
+              role: authUser.app_metadata?.role ?? authUser.user_metadata?.role,
+              account_type: authUser.user_metadata?.account_type,
+              registered_store_id: authUser.user_metadata?.registered_store_id,
+            }).role;
+
+        if (scope === 'buyer' && (resolvedRole === Roles.Admin || resolvedRole === Roles.Seller)) {
+          await client.auth.signOut().catch(() => {});
+          isPasswordRecoveryActiveRef.current = false;
+          authValidationLockRef.current = false;
+          setPasswordRecoveryEmail(null);
+          return {
+            success: false,
+            error: 'Merchant and admin accounts must reset their password on the main login page.',
+            isSystemError: false,
+          };
+        }
+
+        if (scope === 'seller' && resolvedRole === Roles.Buyer) {
+          await client.auth.signOut().catch(() => {});
+          isPasswordRecoveryActiveRef.current = false;
+          authValidationLockRef.current = false;
+          setPasswordRecoveryEmail(null);
+          return {
+            success: false,
+            error: 'Customer accounts cannot reset password here. Please use a store page instead.',
+            isSystemError: false,
+          };
+        }
+
+        setPasswordRecoveryEmail(cleanEmail);
+        return { success: true };
+      } catch (err: any) {
+        isPasswordRecoveryActiveRef.current = false;
+        authValidationLockRef.current = false;
+        return {
+          success: false,
+          error: `Database connection error: ${err?.message || 'Unable to verify OTP code.'}`,
+          isSystemError: true,
+        };
+      }
+    },
+    []
+  );
+
+  const completePasswordReset = useCallback(
+    async (
+      newPassword: string
+    ): Promise<{ success: boolean; error?: string; isSystemError?: boolean }> => {
+      if (!newPassword || newPassword.length < 6) {
+        return { success: false, error: 'New password must be at least 6 characters.' };
+      }
+
+      const configStatus = getSupabaseConfigStatus();
+      if (!configStatus.configured) {
+        return { success: false, error: configStatus.reason, isSystemError: true };
+      }
+
+      const client = getSupabaseClient();
+      if (!client) {
+        return { success: false, error: 'Database client not initialized.', isSystemError: true };
+      }
+
+      isPasswordRecoveryActiveRef.current = true;
+      authValidationLockRef.current = true;
+
       try {
         const { error } = await client.auth.updateUser({ password: newPassword });
         if (error) {
           const formatted = formatAuthError(error.message);
-          return { success: false, error: formatted.message, isSystemError: formatted.isSystemError };
+          return {
+            success: false,
+            error: formatted.message,
+            isSystemError: formatted.isSystemError,
+          };
         }
+
+        await client.auth.signOut().catch(() => {});
+        isPasswordRecoveryActiveRef.current = false;
+        authValidationLockRef.current = false;
+        setPasswordRecoveryEmail(null);
+        setState((prev) => ({
+          ...prev,
+          currentUser: null,
+          currentBuyer: null,
+        }));
         return { success: true };
       } catch (err: any) {
         return {
@@ -1935,6 +2441,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     },
     []
+  );
+
+  const cancelPasswordResetFlow = useCallback(() => {
+    if (isPasswordRecoveryActiveRef.current) {
+      isPasswordRecoveryActiveRef.current = false;
+      authValidationLockRef.current = false;
+      setPasswordRecoveryEmail(null);
+      const client = getSupabaseClient();
+      if (client) {
+        client.auth.signOut().catch(() => {});
+      }
+      setState((prev) => ({
+        ...prev,
+        currentUser: null,
+        currentBuyer: null,
+      }));
+    } else {
+      setPasswordRecoveryEmail(null);
+    }
+  }, []);
+
+  const resetUserPassword = useCallback(
+    async (
+      email: string,
+      newPassword: string
+    ): Promise<{ success: boolean; error?: string; isSystemError?: boolean }> => {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail) {
+        return { success: false, error: 'Please enter a valid email address.' };
+      }
+      return completePasswordReset(newPassword);
+    },
+    [completePasswordReset]
   );
 
   const signOut = useCallback(() => {
@@ -2285,38 +2824,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const buyerResetPassword = useCallback(
-    async (email: string, newPassword: string): Promise<{ success: boolean; error?: string; isSystemError?: boolean }> => {
+    async (
+      email: string,
+      newPassword: string
+    ): Promise<{ success: boolean; error?: string; isSystemError?: boolean }> => {
       const cleanEmail = email.trim().toLowerCase();
-      if (!cleanEmail || !newPassword || newPassword.length < 6) {
-        return { success: false, error: 'Password must be at least 6 characters.' };
+      if (!cleanEmail) {
+        return { success: false, error: 'Please enter a valid email address.' };
       }
-
-      const configStatus = getSupabaseConfigStatus();
-      if (!configStatus.configured) {
-        return { success: false, error: configStatus.reason, isSystemError: true };
-      }
-
-      const client = getSupabaseClient();
-      if (!client) {
-        return { success: false, error: 'Database client not initialized.', isSystemError: true };
-      }
-
-      try {
-        const { error } = await client.auth.updateUser({ password: newPassword });
-        if (error) {
-          const formatted = formatAuthError(error.message);
-          return { success: false, error: formatted.message, isSystemError: formatted.isSystemError };
-        }
-        return { success: true };
-      } catch (err: any) {
-        return {
-          success: false,
-          error: `Database connection error: ${err?.message || 'Password update failed.'}`,
-          isSystemError: true,
-        };
-      }
+      return completePasswordReset(newPassword);
     },
-    []
+    [completePasswordReset]
   );
 
   const buyerSignOut = useCallback(() => {
@@ -3888,6 +4406,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       oauthAuthError,
       clearOAuthAuthError,
       resetUserPassword,
+      requestPasswordResetOtp,
+      verifyPasswordResetOtp,
+      completePasswordReset,
+      cancelPasswordResetFlow,
+      passwordRecoveryEmail,
       signOut,
       updateUserProfile,
       buyerSignUp,
@@ -3946,6 +4469,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       oauthAuthError,
       clearOAuthAuthError,
       resetUserPassword,
+      requestPasswordResetOtp,
+      verifyPasswordResetOtp,
+      completePasswordReset,
+      cancelPasswordResetFlow,
+      passwordRecoveryEmail,
       signOut,
       updateUserProfile,
       buyerSignUp,

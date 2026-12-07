@@ -98,7 +98,11 @@ export function BuyerAuthModal({
     route,
     buyerSignIn,
     buyerSignUp,
-    buyerResetPassword,
+    requestPasswordResetOtp,
+    verifyPasswordResetOtp,
+    completePasswordReset,
+    cancelPasswordResetFlow,
+    passwordRecoveryEmail,
     signInWithGoogle,
     oauthAuthError,
     clearOAuthAuthError,
@@ -126,7 +130,6 @@ export function BuyerAuthModal({
   // Forgot Password OTP state (matches AuthPage.tsx)
   const [resetEmail, setResetEmail] = useState('');
   const [otpInput, setOtpInput] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -165,7 +168,6 @@ export function BuyerAuthModal({
 
   const resetForgotState = useCallback(() => {
     setOtpInput('');
-    setGeneratedOtp(null);
     setOtpSent(false);
     setOtpVerified(false);
     setNewPassword('');
@@ -181,14 +183,22 @@ export function BuyerAuthModal({
   useEffect(() => {
     if (!isOpen) return;
     setTab(initialMode);
-    setForgotPasswordView(false);
+    if (passwordRecoveryEmail) {
+      setResetEmail(passwordRecoveryEmail);
+      setForgotPasswordView(true);
+      setOtpSent(true);
+      setOtpVerified(true);
+      setResetSent(false);
+    } else {
+      setForgotPasswordView(false);
+      resetForgotState();
+    }
     setSigninErrors({});
     setSignupErrors({});
     setGoogleError(null);
     setIsGoogleLoading(false);
-    resetForgotState();
     setShakeTarget(null);
-  }, [isOpen, initialMode, resetForgotState]);
+  }, [isOpen, initialMode, passwordRecoveryEmail, resetForgotState]);
 
   useEffect(() => {
     if (isOpen && isGoogleLoading && state.currentBuyer) {
@@ -226,6 +236,7 @@ export function BuyerAuthModal({
     otpSent,
     otpVerified,
     resetSent,
+    isResetting,
     forgotPasswordView,
   ]);
 
@@ -315,21 +326,31 @@ export function BuyerAuthModal({
     setForgotPasswordView(true);
   };
 
+  const handleCloseModal = () => {
+    if (forgotPasswordView) {
+      cancelPasswordResetFlow();
+    }
+    onClose();
+  };
+
   const closeForgotPassword = () => {
+    cancelPasswordResetFlow();
     setForgotPasswordView(false);
     resetForgotState();
   };
 
-  const handleRequestOtp = () => {
+  const handleRequestOtp = async () => {
     if (isResetting) return;
 
     const trimmed = resetEmail.trim();
     if (!trimmed) {
+      setOtpSent(false);
       setResetEmailError('Email address is required.');
       triggerShake('reset');
       return;
     }
     if (!EMAIL_REGEX.test(trimmed)) {
+      setOtpSent(false);
       setResetEmailError('Please enter a valid email address.');
       triggerShake('reset');
       return;
@@ -339,20 +360,38 @@ export function BuyerAuthModal({
     setOtpError(undefined);
     setIsResetting(true);
 
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    window.setTimeout(() => {
-      setGeneratedOtp(code);
-      setOtpSent(true);
+    const redirectPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+    try {
+      const res = await requestPasswordResetOtp(trimmed, 'buyer', redirectPath);
       setIsResetting(false);
+      if (!res.success) {
+        setOtpSent(false);
+        const msg = res.error || 'Unable to send OTP to this email address.';
+        setResetEmailError(msg);
+        if (res.isSystemError) {
+          pushToast({ type: 'error', title: 'Reset Password Error', description: msg });
+        }
+        triggerShake('reset');
+        return;
+      }
+
+      setOtpSent(true);
       pushToast({
         type: 'info',
-        title: `OTP sent to ${trimmed}`,
-        description: `Your 6-digit verification code is ${code}.`,
+        title: 'Verification email sent',
+        description: `If ${trimmed} is registered, please check your inbox (or spam folder) for your reset instructions.`,
       });
-    }, 450);
+    } catch (err: any) {
+      setIsResetting(false);
+      setOtpSent(false);
+      const msg = err?.message || 'Unable to send OTP request.';
+      setResetEmailError(msg);
+      pushToast({ type: 'error', title: 'Database Error', description: msg });
+      triggerShake('reset');
+    }
   };
 
-  const handleVerifyOtpSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleVerifyOtpSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isResetting) return;
 
@@ -375,15 +414,31 @@ export function BuyerAuthModal({
       triggerShake('reset');
       return;
     }
-    if (!generatedOtp || cleanOtp !== generatedOtp) {
-      setOtpError('Invalid OTP code. Please check your email or request again.');
-      triggerShake('reset');
-      return;
-    }
 
     setOtpError(undefined);
     setResetEmailError(undefined);
-    setOtpVerified(true);
+    setIsResetting(true);
+
+    try {
+      const res = await verifyPasswordResetOtp(trimmedEmail, cleanOtp, 'buyer');
+      setIsResetting(false);
+      if (!res.success) {
+        const msg = res.error || 'Invalid or expired OTP code. Please check your email or request again.';
+        setOtpError(msg);
+        if (res.isSystemError) {
+          pushToast({ type: 'error', title: 'Verification Error', description: msg });
+        }
+        triggerShake('reset');
+        return;
+      }
+
+      setOtpVerified(true);
+    } catch (err: any) {
+      setIsResetting(false);
+      const msg = err?.message || 'Unable to verify OTP code.';
+      setOtpError(msg);
+      triggerShake('reset');
+    }
   };
 
   const handleNewPasswordSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -404,7 +459,7 @@ export function BuyerAuthModal({
     setNewPassError(undefined);
     setIsResetting(true);
 
-    const res = await buyerResetPassword(resetEmail.trim(), newPassword);
+    const res = await completePasswordReset(newPassword);
     setIsResetting(false);
     if (!res.success) {
       const msg = res.error || 'Failed to update password. Please try again.';
@@ -565,7 +620,7 @@ export function BuyerAuthModal({
       aria-modal="true"
       aria-label="Sign In or Create Account"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-xs"
-      onClick={onClose}
+      onClick={handleCloseModal}
     >
       <div
         className="relative w-full max-w-[420px] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-white/95 backdrop-blur-xl rounded-[28px] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)] border border-slate-200/80 p-6 sm:p-7"
@@ -573,7 +628,7 @@ export function BuyerAuthModal({
       >
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleCloseModal}
           aria-label="Close modal"
           className="absolute right-5 top-5 z-20 p-2 rounded-xl text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
         >
@@ -1267,11 +1322,15 @@ export function BuyerAuthModal({
                       type="submit"
                       disabled={isResetting}
                       tabIndex={forgotPasswordView ? 0 : -1}
-                      aria-label="Send OTP"
-                      title="Send OTP"
+                      aria-label="Verify OTP"
+                      title="Verify OTP"
                       className="w-9 h-9 rounded-full bg-slate-900 hover:bg-slate-800 active:scale-95 disabled:opacity-60 text-white flex items-center justify-center shadow-sm transition-all cursor-pointer absolute right-2 top-1/2 -translate-y-1/2"
                     >
-                      <ArrowRight className="w-4 h-4" />
+                      {isResetting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <ArrowRight className="w-4 h-4" />
+                      )}
                     </button>
                   </div>
                   {otpError && (
@@ -1297,6 +1356,7 @@ export function BuyerAuthModal({
                       value={resetEmail}
                       onChange={(e) => {
                         setResetEmail(e.target.value);
+                        if (otpSent) setOtpSent(false);
                         if (resetEmailError) setResetEmailError(undefined);
                       }}
                       placeholder="you@email.com"
@@ -1314,14 +1374,9 @@ export function BuyerAuthModal({
                   )}
                 </div>
 
-                {otpSent && generatedOtp && (
-                  <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between gap-2">
-                    <span className="truncate">
-                      OTP sent to <span className="font-semibold">{resetEmail}</span>
-                    </span>
-                    <span className="font-mono font-bold tracking-wider shrink-0">
-                      {generatedOtp}
-                    </span>
+                {otpSent && !resetEmailError && (
+                  <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900">
+                    OTP sent to <span className="font-semibold">{resetEmail.trim()}</span>. Check your email inbox or spam folder and enter the 6-digit code above.
                   </div>
                 )}
 
