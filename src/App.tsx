@@ -20,10 +20,11 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 
 function AppRouter() {
-  const { route, state, isAuthChecking, navigate } = useStore();
+  const { route, state, isAuthChecking, passwordRecoveryEmail, navigate } = useStore();
 
   useEffect(() => {
     if (
+      !passwordRecoveryEmail &&
       (route.name === 'landing' || route.name === 'login' || route.name === 'not-found') &&
       state.currentUser
     ) {
@@ -33,7 +34,7 @@ function AppRouter() {
         navigate({ name: 'dashboard' }, { replace: true });
       }
     }
-  }, [route.name, state.currentUser, navigate]);
+  }, [route.name, state.currentUser, passwordRecoveryEmail, navigate]);
 
   if (route.name === 'storefront') {
     return <PublicStorefrontPage />;
@@ -96,6 +97,9 @@ function AppRouter() {
     return <StoreProductsManagerPage />;
   }
 
+  if (passwordRecoveryEmail) {
+    return <AuthPage />;
+  }
   if (state.currentUser?.role === Roles.Admin) {
     return <AdminPage />;
   }

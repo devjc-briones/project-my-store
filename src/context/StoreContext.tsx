@@ -1564,7 +1564,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
-        if (event === 'PASSWORD_RECOVERY') {
+        if (
+          event === 'PASSWORD_RECOVERY' ||
+          (isPasswordRecoveryActiveRef.current &&
+            (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') &&
+            session)
+        ) {
           const recEmail =
             typeof session?.user?.email === 'string' && session.user.email.trim()
               ? session.user.email.trim().toLowerCase()
@@ -2236,7 +2241,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           : redirectToPath && redirectToPath.startsWith('/')
             ? redirectToPath
             : '/';
-      const redirectTo = origin ? `${origin}${targetPath}` : undefined;
+      const separator = targetPath.includes('?') ? '&' : '?';
+      const redirectTo = origin ? `${origin}${targetPath}${separator}type=recovery` : undefined;
 
       try {
         if (verifiedEligible) {
@@ -2275,7 +2281,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } catch {
         return {
           success: false,
-          error: 'Unable to send verification code right now. Please try again.',
+          error: 'Unable to send reset link right now. Please try again.',
           isSystemError: true,
         };
       }
@@ -2436,6 +2442,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         isPasswordRecoveryActiveRef.current = false;
         authValidationLockRef.current = false;
         setPasswordRecoveryEmail(null);
+        if (typeof window !== 'undefined' && (window.location.search.includes('type=recovery') || window.location.hash.includes('type=recovery'))) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
         setState((prev) => ({
           ...prev,
           currentUser: null,
@@ -2454,6 +2463,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const cancelPasswordResetFlow = useCallback(() => {
+    if (typeof window !== 'undefined' && (window.location.search.includes('type=recovery') || window.location.hash.includes('type=recovery'))) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
     if (isPasswordRecoveryActiveRef.current) {
       isPasswordRecoveryActiveRef.current = false;
       authValidationLockRef.current = false;

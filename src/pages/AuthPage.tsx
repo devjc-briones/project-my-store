@@ -88,7 +88,6 @@ export function AuthPage() {
     oauthAuthError,
     clearOAuthAuthError,
     requestPasswordResetOtp,
-    verifyPasswordResetOtp,
     completePasswordReset,
     cancelPasswordResetFlow,
     passwordRecoveryEmail,
@@ -115,16 +114,14 @@ export function AuthPage() {
   const [signupShowPass, setSignupShowPass] = useState(false);
   const [signupShowConfirm, setSignupShowConfirm] = useState(false);
 
-  // Forgot Password OTP state
+  // Forgot Password Reset Link state
   const [resetEmail, setResetEmail] = useState('');
-  const [otpInput, setOtpInput] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpVerified, setOtpVerified] = useState(false);
+  const [resetLinkSent, setResetLinkSent] = useState(false);
+  const [recoveryReady, setRecoveryReady] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPass, setShowNewPass] = useState(false);
   const [resetEmailError, setResetEmailError] = useState<string | undefined>();
-  const [otpError, setOtpError] = useState<string | undefined>();
   const [newPassError, setNewPassError] = useState<string | undefined>();
   const [resetSent, setResetSent] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
@@ -166,10 +163,9 @@ export function AuthPage() {
     oauthAuthError,
     isGoogleLoading,
     resetEmailError,
-    otpError,
     newPassError,
-    otpSent,
-    otpVerified,
+    resetLinkSent,
+    recoveryReady,
     resetSent,
     isResetting,
   ]);
@@ -201,7 +197,6 @@ export function AuthPage() {
       setSigninErrors({});
       setSignupErrors({});
       setResetEmailError(undefined);
-      setOtpError(undefined);
       setNewPassError(undefined);
     }
   }, [routeMode]);
@@ -223,24 +218,21 @@ export function AuthPage() {
     if (passwordRecoveryEmail) {
       setResetEmail(passwordRecoveryEmail);
       setForgotPasswordView(true);
-      setOtpSent(true);
-      setOtpVerified(true);
+      setResetLinkSent(true);
+      setRecoveryReady(true);
       setResetSent(false);
-      setOtpError(undefined);
       setResetEmailError(undefined);
       setNewPassError(undefined);
     }
   }, [passwordRecoveryEmail]);
 
   const resetForgotState = () => {
-    setOtpInput('');
-    setOtpSent(false);
-    setOtpVerified(false);
+    setResetLinkSent(false);
+    setRecoveryReady(false);
     setNewPassword('');
     setConfirmNewPassword('');
     setShowNewPass(false);
     setResetEmailError(undefined);
-    setOtpError(undefined);
     setNewPassError(undefined);
     setResetSent(false);
     setIsResetting(false);
@@ -484,103 +476,54 @@ export function AuthPage() {
     }
   };
 
-  const handleRequestOtp = async () => {
+  const handleRequestResetLink = async (event?: React.FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
     if (isResetting) return;
 
     const trimmed = resetEmail.trim();
     if (!trimmed) {
-      setOtpSent(false);
+      setResetLinkSent(false);
       setResetEmailError('Email address is required.');
       triggerShake('reset');
       return;
     }
     if (!EMAIL_REGEX.test(trimmed)) {
-      setOtpSent(false);
+      setResetLinkSent(false);
       setResetEmailError('Please enter a valid email address.');
       triggerShake('reset');
       return;
     }
 
     setResetEmailError(undefined);
-    setOtpError(undefined);
     setIsResetting(true);
 
     try {
       const res = await requestPasswordResetOtp(trimmed, 'seller', '/login');
       setIsResetting(false);
       if (!res.success) {
-        setOtpSent(false);
-        const msg = res.error || 'Unable to send OTP to this email address.';
+        setResetLinkSent(false);
+        const msg =
+          res.error || 'These credentials were not found. Please check your email and try again.';
         setResetEmailError(msg);
         if (res.isSystemError) {
-          pushToast({ type: 'error', title: 'Reset Password Error', description: msg });
+          pushToast({ type: 'error', title: 'Reset Password Issue', description: msg });
         }
         triggerShake('reset');
         return;
       }
 
-      setOtpSent(true);
+      setResetLinkSent(true);
       pushToast({
         type: 'info',
-        title: 'Verification email sent',
-        description: `If ${trimmed} is registered, please check your inbox (or spam folder) for your reset instructions.`,
+        title: 'Reset link sent',
+        description: `Please check ${trimmed} (inbox or spam folder) and click the reset password link.`,
       });
-    } catch (err: any) {
+    } catch {
       setIsResetting(false);
-      setOtpSent(false);
-      const msg = err?.message || 'Unable to send OTP request.';
+      setResetLinkSent(false);
+      const msg = 'Unable to send reset link right now. Please try again.';
       setResetEmailError(msg);
       pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
-      triggerShake('reset');
-    }
-  };
-
-  const handleVerifyOtpSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (isResetting) return;
-
-    if (!otpSent) {
-      setOtpError('Please tap "Request OTP" first to receive a code.');
-      triggerShake('reset');
-      return;
-    }
-
-    const trimmedEmail = resetEmail.trim();
-    if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail)) {
-      setResetEmailError('Please enter a valid email address.');
-      triggerShake('reset');
-      return;
-    }
-
-    const cleanOtp = otpInput.trim();
-    if (!/^\d{6}$/.test(cleanOtp)) {
-      setOtpError('Please enter the 6-digit OTP sent to your email.');
-      triggerShake('reset');
-      return;
-    }
-
-    setOtpError(undefined);
-    setResetEmailError(undefined);
-    setIsResetting(true);
-
-    try {
-      const res = await verifyPasswordResetOtp(trimmedEmail, cleanOtp, 'seller');
-      setIsResetting(false);
-      if (!res.success) {
-        const msg = res.error || 'Invalid or expired OTP code. Please check your email or request again.';
-        setOtpError(msg);
-        if (res.isSystemError) {
-          pushToast({ type: 'error', title: 'Verification Error', description: msg });
-        }
-        triggerShake('reset');
-        return;
-      }
-
-      setOtpVerified(true);
-    } catch (err: any) {
-      setIsResetting(false);
-      const msg = err?.message || 'Unable to verify OTP code.';
-      setOtpError(msg);
       triggerShake('reset');
     }
   };
@@ -1171,24 +1114,24 @@ export function AuthPage() {
                     <KeyRound className="w-5 h-5" />
                   </div>
                   <div
-                    key={resetSent ? 'sent' : otpVerified ? 'newpass' : otpSent ? 'verify' : 'request'}
+                    key={resetSent ? 'sent' : recoveryReady ? 'newpass' : resetLinkSent ? 'link-sent' : 'request'}
                     className="auth-header-enter"
                   >
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900">
                       {resetSent
                         ? 'Password updated'
-                        : otpVerified
+                        : recoveryReady
                           ? 'Set new password'
                           : 'Reset your password'}
                     </h1>
                     <p className="text-sm text-slate-500 mt-1 leading-relaxed">
                       {resetSent
                         ? 'Your merchant account password has been reset.'
-                        : otpVerified
+                        : recoveryReady
                           ? `Enter a new password for ${resetEmail}.`
-                          : otpSent
-                            ? 'Enter the 6-digit OTP sent to your email address.'
-                            : 'Request a 6-digit OTP sent to your email address.'}
+                          : resetLinkSent
+                            ? `We sent a password reset link to ${resetEmail.trim()}.`
+                            : "Enter your email address and we'll send you a password reset link."}
                     </p>
                   </div>
                 </div>
@@ -1201,7 +1144,7 @@ export function AuthPage() {
                       Password reset for {resetEmail}
                     </p>
                     <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
-                      Your 6-digit OTP was verified and your password has been updated.
+                      Your password has been verified and updated.
                     </p>
                   </div>
                   <button
@@ -1216,7 +1159,7 @@ export function AuthPage() {
                     Return to Sign In
                   </button>
                 </div>
-              ) : otpVerified ? (
+              ) : recoveryReady ? (
                 <form
                   onSubmit={handleNewPasswordSubmit}
                   noValidate
@@ -1312,62 +1255,10 @@ export function AuthPage() {
                 </form>
               ) : (
                 <form
-                  onSubmit={handleVerifyOtpSubmit}
+                  onSubmit={handleRequestResetLink}
                   noValidate
                   className={`space-y-4 ${shakeTarget === 'reset' ? 'auth-shake' : ''}`}
                 >
-                  {/* OTP Input placed ABOVE Email Input */}
-                  <div>
-                    <label
-                      htmlFor="reset-otp"
-                      className="block text-xs font-semibold tracking-wide text-slate-600 mb-1.5 ml-0.5"
-                    >
-                      6-Digit OTP
-                    </label>
-                    <div className="relative group">
-                      <KeyRound className="w-4 h-4 text-slate-400 group-focus-within:text-slate-900 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="reset-otp"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={6}
-                        autoComplete="one-time-code"
-                        tabIndex={forgotPasswordView ? 0 : -1}
-                        value={otpInput}
-                        onChange={(e) => {
-                          const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
-                          setOtpInput(digitsOnly);
-                          if (otpError) setOtpError(undefined);
-                        }}
-                        placeholder="000000"
-                        className={`w-full pl-10 pr-14 py-3.5 bg-slate-50/70 hover:bg-slate-50 focus:bg-white text-sm font-mono tracking-[0.25em] text-slate-900 placeholder-slate-400 rounded-2xl border focus:ring-4 outline-none transition-all ${
-                          otpError
-                            ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15'
-                            : 'border-slate-200 focus:border-slate-900 focus:ring-slate-900/10'
-                        }`}
-                      />
-                      <button
-                        type="submit"
-                        disabled={isResetting}
-                        tabIndex={forgotPasswordView ? 0 : -1}
-                        aria-label="Verify OTP"
-                        title="Verify OTP"
-                        className="w-9 h-9 rounded-full bg-slate-900 hover:bg-slate-800 active:scale-95 disabled:opacity-60 text-white flex items-center justify-center shadow-sm transition-all cursor-pointer absolute right-2 top-1/2 -translate-y-1/2"
-                      >
-                        {isResetting ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <ArrowRight className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                    {otpError && (
-                      <p className="text-xs text-rose-600 font-medium mt-1.5 ml-1">{otpError}</p>
-                    )}
-                  </div>
-
-                  {/* Email Address Input placed BELOW OTP Input */}
                   <div>
                     <label
                       htmlFor="reset-email"
@@ -1385,7 +1276,7 @@ export function AuthPage() {
                         value={resetEmail}
                         onChange={(e) => {
                           setResetEmail(e.target.value);
-                          if (otpSent) setOtpSent(false);
+                          if (resetLinkSent) setResetLinkSent(false);
                           if (resetEmailError) setResetEmailError(undefined);
                         }}
                         placeholder="merchant@yourbrand.com"
@@ -1403,24 +1294,23 @@ export function AuthPage() {
                     )}
                   </div>
 
-                  {otpSent && !resetEmailError && (
-                    <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900">
-                      OTP sent to <span className="font-semibold">{resetEmail.trim()}</span>. Check your email inbox or spam folder and enter the 6-digit code above.
+                  {resetLinkSent && !resetEmailError && (
+                    <div className="px-3.5 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 leading-relaxed">
+                      Reset link sent to <span className="font-semibold">{resetEmail.trim()}</span>. Check your email inbox or spam folder and click the link to set your new password.
                     </div>
                   )}
 
                   <button
-                    type="button"
+                    type="submit"
                     disabled={isResetting}
                     tabIndex={forgotPasswordView ? 0 : -1}
-                    onClick={handleRequestOtp}
                     className="w-full min-h-[48px] py-3.5 px-4 bg-slate-900 hover:bg-slate-800 active:scale-[0.985] disabled:opacity-75 text-white font-semibold text-sm rounded-2xl shadow-lg shadow-slate-900/15 flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer"
                   >
                     {isResetting ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <>
-                        <span>{otpSent ? 'Request Again' : 'Request OTP'}</span>
+                        <span>{resetLinkSent ? 'Resend Reset Link' : 'Send Reset Link'}</span>
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
