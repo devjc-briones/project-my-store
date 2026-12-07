@@ -349,7 +349,7 @@ export function AuthPage() {
           setSigninErrors({ form: message });
           pushToast({
             type: 'error',
-            title: 'Database Error',
+            title: 'Unable to Continue',
             description: message,
           });
         } else {
@@ -394,7 +394,7 @@ export function AuthPage() {
       setIsSubmitting(false);
       const message = err?.message || 'Unable to connect to database.';
       setSigninErrors({ form: message });
-      pushToast({ type: 'error', title: 'Database Error', description: message });
+      pushToast({ type: 'error', title: 'Unable to Continue', description: message });
       triggerShake('signin');
     }
   };
@@ -440,7 +440,7 @@ export function AuthPage() {
           setSignupErrors({ form: message });
           pushToast({
             type: 'error',
-            title: 'Database Error',
+            title: 'Unable to Continue',
             description: message,
           });
         } else {
@@ -479,7 +479,7 @@ export function AuthPage() {
       setIsSubmitting(false);
       const message = err?.message || 'Unable to connect to database.';
       setSignupErrors({ form: message });
-      pushToast({ type: 'error', title: 'Database Error', description: message });
+      pushToast({ type: 'error', title: 'Unable to Continue', description: message });
       triggerShake('signup');
     }
   };
@@ -530,7 +530,7 @@ export function AuthPage() {
       setOtpSent(false);
       const msg = err?.message || 'Unable to send OTP request.';
       setResetEmailError(msg);
-      pushToast({ type: 'error', title: 'Database Error', description: msg });
+      pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
       triggerShake('reset');
     }
   };
@@ -609,7 +609,7 @@ export function AuthPage() {
       const msg = res.error || 'Failed to update password. Please try again.';
       setNewPassError(msg);
       if (res.isSystemError) {
-        pushToast({ type: 'error', title: 'Database Error', description: msg });
+        pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
       }
       triggerShake('reset');
       return;

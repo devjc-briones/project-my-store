@@ -1649,8 +1649,9 @@ export async function checkPasswordResetEmailOnServer({ email, portalScope }) {
   if (dbErr) {
     return {
       allowed: false,
-      statusCode: 500,
-      error: `Database error: ${dbErr.message}`,
+      statusCode: 501,
+      configured: false,
+      error: 'Server reset email check unavailable.',
     };
   }
 
@@ -1659,7 +1660,7 @@ export async function checkPasswordResetEmailOnServer({ email, portalScope }) {
       allowed: false,
       statusCode: 404,
       code: 'not_found',
-      error: 'No account found with this email address.',
+      error: 'These credentials were not found. Please check your email and try again.',
     };
   }
 

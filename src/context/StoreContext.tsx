@@ -1808,7 +1808,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               await client.auth.signOut();
               return {
                 success: false,
-                error: `Database Error (public.users): ${dbError.message}`,
+                error: 'Unable to complete account setup right now. Please try again.',
                 isSystemError: true,
               };
             }
@@ -1849,10 +1849,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         authValidationLockRef.current = false;
         hydrateSessionRef.current?.(authData.session);
         return { success: true, user: newUser };
-      } catch (err: any) {
+      } catch {
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Unable to sign up.'}`,
+          error: 'Unable to connect right now. Please check your connection and try again.',
           isSystemError: true,
         };
       } finally {
@@ -1915,7 +1915,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (dbErr) {
           await client.auth.signOut();
           setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
-          return { success: false, error: `Database Error: ${dbErr.message}`, isSystemError: true };
+          return {
+            success: false,
+            error: 'Unable to verify your credentials right now. Please try again.',
+            isSystemError: true,
+          };
         }
 
         const now = new Date().toISOString();
@@ -1965,7 +1969,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
             return {
               success: false,
-              error: `Database Error (public.users): ${insertErr?.message || 'Account profile could not be read or created. Check RLS policies on public.users.'}`,
+              error: 'Unable to load your account profile right now. Please try again.',
               isSystemError: true,
             };
           } else {
@@ -2020,10 +2024,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         authValidationLockRef.current = false;
         hydrateSessionRef.current?.(authData.session);
         return { success: true, user: activeUser };
-      } catch (err: any) {
+      } catch {
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Sign in failed.'}`,
+          error: 'Unable to connect right now. Please check your connection and try again.',
           isSystemError: true,
         };
       } finally {
@@ -2052,7 +2056,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!client) {
         return {
           success: false,
-          error: 'Unable to initialize database connection.',
+          error: 'Unable to connect right now. Please try again.',
           isSystemError: true,
         };
       }
@@ -2070,7 +2074,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (!authData.user?.id) {
-          return { success: false, error: 'No administrator record returned from database.', isSystemError: true };
+          return {
+            success: false,
+            error: 'These credentials were not found. Please check your email and password.',
+            isSystemError: false,
+          };
         }
 
         const authId = authData.user.id;
@@ -2083,7 +2091,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (dbErr) {
           await client.auth.signOut();
           setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
-          return { success: false, error: `Database Error: ${dbErr.message}`, isSystemError: true };
+          return {
+            success: false,
+            error: 'Unable to verify your credentials right now. Please try again.',
+            isSystemError: true,
+          };
         }
 
         const resolvedAdminRole = dbUser ? resolveUserRole(dbUser) : null;
@@ -2131,10 +2143,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         authValidationLockRef.current = false;
         hydrateSessionRef.current?.(authData.session);
         return { success: true };
-      } catch (err: any) {
+      } catch {
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Failed to authenticate admin account.'}`,
+          error: 'Unable to connect right now. Please check your connection and try again.',
           isSystemError: true,
         };
       } finally {
@@ -2178,7 +2190,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (!rpcData.allowed) {
             return {
               success: false,
-              error: rpcData.error || 'No account found with this email address.',
+              error:
+                rpcData.error ||
+                'These credentials were not found. Please check your email and try again.',
               isSystemError: false,
             };
           }
@@ -2204,18 +2218,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           } else if (apiRes.status === 400 || apiRes.status === 403 || apiRes.status === 404) {
             return {
               success: false,
-              error: apiJson?.error || 'No account found with this email address.',
+              error:
+                apiJson?.error ||
+                'These credentials were not found. Please check your email and try again.',
               isSystemError: false,
-            };
-          } else if (apiRes.status === 500 && apiJson?.error) {
-            return {
-              success: false,
-              error: apiJson.error,
-              isSystemError: true,
             };
           }
         } catch {
-          // Server endpoint unreachable or unconfigured
+          // Server endpoint unreachable or unconfigured; fall through to Supabase Auth check
         }
       }
 
@@ -2262,10 +2272,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           };
         }
         return { success: true };
-      } catch (err: any) {
+      } catch {
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Unable to send OTP request.'}`,
+          error: 'Unable to send verification code right now. Please try again.',
           isSystemError: true,
         };
       }
@@ -2377,12 +2387,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
         setPasswordRecoveryEmail(cleanEmail);
         return { success: true };
-      } catch (err: any) {
+      } catch {
         isPasswordRecoveryActiveRef.current = false;
         authValidationLockRef.current = false;
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Unable to verify OTP code.'}`,
+          error: 'Unable to verify your code right now. Please try again.',
           isSystemError: true,
         };
       }
@@ -2405,7 +2415,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       const client = getSupabaseClient();
       if (!client) {
-        return { success: false, error: 'Database client not initialized.', isSystemError: true };
+        return { success: false, error: 'Unable to connect right now. Please try again.', isSystemError: true };
       }
 
       isPasswordRecoveryActiveRef.current = true;
@@ -2432,10 +2442,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           currentBuyer: null,
         }));
         return { success: true };
-      } catch (err: any) {
+      } catch {
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Password update failed.'}`,
+          error: 'Unable to update your password right now. Please try again.',
           isSystemError: true,
         };
       }
@@ -2598,7 +2608,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
               return {
                 success: false,
-                error: `Database Error (public.users): ${dbError.message}`,
+                error: 'Unable to complete account setup right now. Please try again.',
                 isSystemError: true,
               };
             }
@@ -2635,10 +2645,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         authValidationLockRef.current = false;
         hydrateSessionRef.current?.(authData.session);
         return { success: true, buyer: newBuyer };
-      } catch (err: any) {
+      } catch {
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Failed to create customer account.'}`,
+          error: 'Unable to connect right now. Please check your connection and try again.',
           isSystemError: true,
         };
       } finally {
@@ -2670,7 +2680,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!client) {
         return {
           success: false,
-          error: 'Unable to initialize database connection.',
+          error: 'Unable to connect right now. Please try again.',
           isSystemError: true,
         };
       }
@@ -2688,7 +2698,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (!authData.user?.id) {
-          return { success: false, error: 'No account record returned from database.', isSystemError: true };
+          return {
+            success: false,
+            error: 'These credentials were not found. Please check your email and password.',
+            isSystemError: false,
+          };
         }
 
         const authId = authData.user.id;
@@ -2701,7 +2715,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (dbErr) {
           await client.auth.signOut();
           setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
-          return { success: false, error: `Database Error: ${dbErr.message}`, isSystemError: true };
+          return {
+            success: false,
+            error: 'Unable to verify your credentials right now. Please try again.',
+            isSystemError: true,
+          };
         }
 
         const now = new Date().toISOString();
@@ -2714,7 +2732,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
             return {
               success: false,
-              error: 'Invalid user credentials or the user is not existing',
+              error: 'These credentials were not found. Please check your email and try again.',
               isSystemError: false,
             };
           }
@@ -2747,7 +2765,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
             return {
               success: false,
-              error: `Database Error (public.users): ${buyerInsertErr?.message || 'Account profile could not be read or created.'}`,
+              error: 'Unable to load your account profile right now. Please try again.',
               isSystemError: true,
             };
           } else {
@@ -2761,7 +2779,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setState((prev) => ({ ...prev, currentUser: null, currentBuyer: null }));
           return {
             success: false,
-            error: 'Invalid user credentials or the user is not existing',
+            error: 'These credentials were not found. Please check your email and try again.',
             isSystemError: false,
           };
         }
@@ -2810,10 +2828,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         authValidationLockRef.current = false;
         hydrateSessionRef.current?.(authData.session);
         return { success: true, buyer };
-      } catch (err: any) {
+      } catch {
         return {
           success: false,
-          error: `Database connection error: ${err?.message || 'Failed to sign in.'}`,
+          error: 'Unable to connect right now. Please check your connection and try again.',
           isSystemError: true,
         };
       } finally {

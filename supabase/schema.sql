@@ -690,7 +690,7 @@ create or replace function public.can_request_password_reset(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, auth
 as $$
 declare
   normalized_email text := lower(trim(coalesce(target_email, '')));
@@ -720,7 +720,7 @@ begin
     return jsonb_build_object(
       'allowed', false,
       'code', 'not_found',
-      'error', 'No account found with this email address.'
+      'error', 'These credentials were not found. Please check your email and try again.'
     );
   end if;
 

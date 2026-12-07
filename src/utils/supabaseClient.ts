@@ -82,7 +82,7 @@ export function formatAuthError(rawMessage?: string): { message: string; isSyste
 
   if (lower.includes('invalid login credentials') || lower.includes('invalid credentials')) {
     return {
-      message: 'Incorrect email or password. Please check your credentials and try again.',
+      message: 'These credentials were not found. Please check your email and password and try again.',
       isSystemError: false,
     };
   }
@@ -130,9 +130,9 @@ export function formatAuthError(rawMessage?: string): { message: string; isSyste
       isSystemError: false,
     };
   }
-  if (lower.includes('signups not allowed for otp')) {
+  if (lower.includes('signups not allowed for otp') || lower.includes('user not found')) {
     return {
-      message: 'No account found with this email address.',
+      message: 'These credentials were not found. Please check your email and try again.',
       isSystemError: false,
     };
   }
@@ -147,6 +147,12 @@ export function formatAuthError(rawMessage?: string): { message: string; isSyste
       isSystemError: false,
     };
   }
+  if (lower.includes('permission denied') || lower.includes('row-level security')) {
+    return {
+      message: 'Unable to verify your credentials right now. Please try again in a moment.',
+      isSystemError: false,
+    };
+  }
   if (lower.includes('auth session missing')) {
     return {
       message: 'Your session has expired. Please sign in again.',
@@ -155,7 +161,7 @@ export function formatAuthError(rawMessage?: string): { message: string; isSyste
   }
 
   return {
-    message: raw ? `Database error: ${raw}` : 'Unable to reach database. Please try again.',
+    message: 'Something went wrong while verifying your request. Please try again.',
     isSystemError: true,
   };
 }

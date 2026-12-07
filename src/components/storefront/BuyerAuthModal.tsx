@@ -386,7 +386,7 @@ export function BuyerAuthModal({
       setOtpSent(false);
       const msg = err?.message || 'Unable to send OTP request.';
       setResetEmailError(msg);
-      pushToast({ type: 'error', title: 'Database Error', description: msg });
+      pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
       triggerShake('reset');
     }
   };
@@ -465,7 +465,7 @@ export function BuyerAuthModal({
       const msg = res.error || 'Failed to update password. Please try again.';
       setNewPassError(msg);
       if (res.isSystemError) {
-        pushToast({ type: 'error', title: 'Database Error', description: msg });
+        pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
       }
       triggerShake('reset');
       return;
@@ -507,7 +507,7 @@ export function BuyerAuthModal({
         const msg = res.error || 'Incorrect email or password.';
         setSigninErrors({ form: msg });
         if (res.isSystemError) {
-          pushToast({ type: 'error', title: 'Database Error', description: msg });
+          pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
         }
         triggerShake('signin');
       } else {
@@ -523,7 +523,7 @@ export function BuyerAuthModal({
       setLoading(false);
       const msg = err?.message || 'Unable to connect to database.';
       setSigninErrors({ form: msg });
-      pushToast({ type: 'error', title: 'Database Error', description: msg });
+      pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
       triggerShake('signin');
     }
   };
@@ -580,7 +580,7 @@ export function BuyerAuthModal({
         const msg = res.error || 'Unable to create account.';
         setSignupErrors({ form: msg });
         if (res.isSystemError) {
-          pushToast({ type: 'error', title: 'Database Error', description: msg });
+          pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
         }
         triggerShake('signup');
       } else if (res.requiresEmailConfirmation) {
@@ -607,7 +607,7 @@ export function BuyerAuthModal({
       setLoading(false);
       const msg = err?.message || 'Unable to connect to database.';
       setSignupErrors({ form: msg });
-      pushToast({ type: 'error', title: 'Database Error', description: msg });
+      pushToast({ type: 'error', title: 'Unable to Continue', description: msg });
       triggerShake('signup');
     }
   };
