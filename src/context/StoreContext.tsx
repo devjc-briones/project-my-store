@@ -534,6 +534,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         searchParams.get('error') ||
         hashParams.get('error');
       if (rawOAuthErrDesc) {
+        isPasswordRecoveryActiveRef.current = false;
+        authValidationLockRef.current = false;
         clearPendingOAuthIntent();
         const readableErr = rawOAuthErrDesc.replace(/\+/g, ' ').trim();
         const friendlyErr =
@@ -544,7 +546,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         window.setTimeout(() => {
           pushToastRef.current({
             type: 'error',
-            title: 'Google Sign-In Failed',
+            title: 'Authentication Issue',
             description: friendlyErr,
           });
         }, 0);
